@@ -1,0 +1,4 @@
+#!/bin/sh
+# oc-ace-firmware ace2k | original [--dry-run]: change the firmware of an Anycubic ACE 2 Pro
+here=$(dirname "$(readlink -f "$0")")
+exec /usr/data/opencreator/klipper/klippy-env/bin/python "$here/ace_firmware.py" "$@"
