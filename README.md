@@ -36,7 +36,7 @@ Compared with AFC's own ACE driver and the original firmware.
 ## You need
 
 - A Creator 5 with OpenCreator, with Klipper running on the printer itself. Not a tunneled setup.
-- OpenCreator from 25 December 2026, 18:28 New York time, or newer. It must have
+- OpenCreator updated after 25 December 2026. It must have
   [opencreator-fs#65](https://github.com/FlashForge-C5-Modding-Group/opencreator-fs/pull/65) and
   [kalico#32](https://github.com/FlashForge-C5-Modding-Group/kalico/pull/32). Install checks both.
 - **One** ACE 2 Pro on the printer's USB port, working. Slot 1 feeds T0, slot 2 T1, slot 3 T2 and
@@ -174,6 +174,27 @@ Good to know:
   off. Then only the ACE's own power switch stops it.
 - If the head can't be unloaded: heat it, pull the filament out by hand, type `UNSET_LANE_LOADED`.
 
+## When a spool runs out
+
+These steps have not been tried from start to end yet.
+
+**The box "Filament runout" appears.** With an ACE:
+
+1. Pull the old piece of filament out of the head and its tube. About 130 mm is left. If you leave
+   it in, the new filament can jam behind it.
+2. Put the new spool into the slot. Wait until the ACE stops feeding.
+3. In Fluidd's console, type `TOOL_LOAD LANE=lane1`, with your lane's number.
+4. Press **Load** in the box. The print goes on.
+
+**The print goes on without filament.** The printer can miss a runout that comes during a head
+change. We saw it once, in a two-colour print. It's a bug in AFC, not in ace2k, and not fixed yet. So
+don't start a print with several colours on a spool that is nearly empty. If it happens:
+
+1. Cancel the print and clear the bed.
+2. Type the head's number, such as `T0`. The printer homes and picks the head up.
+3. Check that it's the right head. Type `UNSET_LANE_LOADED`.
+4. Put the new spool into the slot, then load it as usual.
+
 ## Put the ACE's macros in one group
 
 Optional. Fluidd lists new macros under **Uncategorized**. To get them together:
@@ -197,10 +218,10 @@ Fluidd can't put it in a group: type it in the console.
 
 | Works, on one printer | Not tested |
 |---|---|
-| Flash to ace2k and back | T0's load check. Its filament wheel hardly turned twice, cause unknown |
-| Spool in, load, unload, eject | A spool that runs out, also RESUME after it. It may print without filament until the new one arrives |
-| PLA in two colours, stopped after 16 layers | Power lost in a print |
-| PETG with one head, 24 minutes | Long or fast prints |
+| Flash to ace2k and back | **This installer on a real printer.** Its tests ran on a computer. Our printer got the same files by hand |
+| Spool in, load, unload, eject | A new spool and Resume after a runout. The one runout we tried was missed, see "When a spool runs out" |
+| PLA in two colours, 65 of 68 layers, until the spool ran out | T0's load check. Its filament wheel often didn't turn, cause unknown |
+| PETG with one head, 24 minutes | Long or fast prints, and power lost in a print |
 | USB cable out and in, while idle and in a print. The print paused in seconds, the ACE reconnected by itself, and Resume went on | TPU, and everything but PLA and PETG |
 | Anycubic's own tags, one spool read three times. Off by default | Drying, and `ACE_CALIBRATE` |
 
