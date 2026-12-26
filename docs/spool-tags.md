@@ -1,32 +1,62 @@
-# Spool tags
+# Automatic spool detection with NFC tags and Spoolman
 
-Optional. Without tags you set each lane's material yourself.
+Every NFC tag has its own fixed number, the **UID**. Link it to a spool in Spoolman once. After that, put the
+spool in the ACE and the slot shows the right spool by itself. Any brand of tag works, if the ACE can read it.
 
-Every tag has its own fixed number, the UID. The ACE reads it and asks Spoolman which spool it belongs
-to. So any tag the ACE can read will do, also one from a spool maker, once it is linked to a spool.
+## 1. Set up Spoolman
 
-**Set up Spoolman, once**
+1. Install [Spoolman](https://github.com/Donkie/Spoolman/wiki/Installation) **0.27 or newer** on a computer that
+   is on while you print.
+2. In Fluidd, open `moonraker.conf`, remove the `#` in front of these lines, and put in your address:
 
-1. Install [Spoolman](https://github.com/Donkie/Spoolman/wiki/Installation) 0.27 or newer on a
-   computer that is on whenever you print. Give it a fixed address.
-2. Connect it to the printer's Moonraker, so that Fluidd shows your spools.
+   ```ini
+   [spoolman]
+   server: http://SPOOLMAN_IP:7912
+   ```
 
-**Link a tag to a spool**
+   If you use the OpenCreator Spoolman plugin, do this in `oc-spoolman.conf` instead.
+3. Restart Moonraker, then Klipper.
 
-These steps use [SpoolPainter](https://play.google.com/store/apps/details?id=com.spoolpainter.app), an
-Android app. Blank NTAG215 or NTAG216 tags work.
+## 2. Link your tags
 
-1. In the app's **Settings**, enter your Spoolman address, such as `http://192.168.1.100:7912`, and save.
-2. For a spool that is already in Spoolman, search for it and select it. For a new one, fill in the
-   brand, material and colour.
-3. Hold the tag against the phone. A tag from a spool maker is only linked: nothing is written to it.
-4. Put the spool into a slot. The lane shows the spool from Spoolman.
+Use any app that saves the UID in **Spoolman's native tags**. The ACE only looks there.
 
-If a tag wasn't linked yet, link it, then run **READ_TAG_AGAIN** with the slot number.
-There are pictures of the app in the
-[Snapmaker U1 tag guide](https://snapmakeru1-extended-firmware.pages.dev/nfc_spoolman_setup#4-writing-tags-with-the-app).
-Only its Spoolman and app sections apply here, not the printer settings.
+With [SpoolPainter](https://play.google.com/store/apps/details?id=com.spoolpainter.app) (Android, 2.5.0 or newer):
 
-**Without Spoolman**, the ACE doesn't use what the app writes on a tag. Set the material in Fluidd.
-Only Anycubic's own tags can be read directly, and that is off by default: see
-`[ace2k_tag anycubic]` in `ace/ace2k.cfg`.
+1. In **Settings**, enter your Spoolman address and tap **Save**.
+2. Under **Spoolman tag storage**, select **Spoolman native tags**. The app starts on **Card UIDs**, and the ACE
+   can't find those. Tags you linked before are copied over.
+
+**Blank tag** (NTAG215 or NTAG216)
+
+1. Pick the spool from the list. Is it new? Fill in the form and tap **Create filament and spool**.
+2. Tap **Write tag** and hold the tag against the phone.
+
+**Branded tag**, the one a spool came with (Bambu Lab, Snapmaker, QIDI, Anycubic, Elegoo, Creality)
+
+1. Tap **Read tag** and hold the tag against the phone. The app fills in the brand, material and colour.
+2. Is the spool in Spoolman already? Pick it from the list. If not, tap **Create filament and spool**.
+3. Tap **Map tag**. This links the tag's UID to the spool. Nothing is written on the tag.
+
+For Bambu Lab and Creality, first do the one-time setup in **Settings** under **Vendor tag support**.
+
+Other apps are on the [community apps list](https://snapmakeru1-extended-firmware.pages.dev/spoolman.html#apps).
+Check that they support native tags.
+
+Put a tag on each side of the spool, so the ACE can see one in any slot.
+
+## 3. Put the spool in
+
+The ACE reads the tag while it pulls the filament in. To read it again, run the **READ_TAG_AGAIN** macro with
+the slot number.
+
+## If it doesn't work
+
+| The console says | Do this |
+|---|---|
+| `isn't linked to a spool in Spoolman` | Check that your app uses native tags, and link the tag again |
+| `needs version 0.27 or newer` | Update Spoolman |
+| `Spoolman doesn't answer` | Check that it's on, and that the address is right |
+| `no tag was read` | Put a tag on the other side too, and read again |
+
+No Spoolman? Set the material in Fluidd when you put a spool in.

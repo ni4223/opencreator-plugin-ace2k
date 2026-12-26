@@ -89,7 +89,7 @@ Use PLA or PETG:
 | I want to | Go to |
 |---|---|
 | Fix a problem | [Help](docs/help.md) |
-| Use spool tags | [Spool tags](docs/spool-tags.md) |
+| Set up automatic spool detection | [NFC tags and Spoolman](docs/spool-tags.md) |
 | Know what to do when a spool runs out | [Help](docs/help.md#a-spool-ran-out) |
 | See everything it does, and what was tested | [Details](docs/details.md) |
 
