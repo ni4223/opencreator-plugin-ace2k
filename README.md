@@ -7,6 +7,20 @@ FlashForge Creator 5 with OpenCreator.
 at home with SSH, stay near the printer, and tell us what went wrong. ace2k isn't made or supported
 by Anycubic, and flashing it may void your warranty.
 
+## What it does
+
+- **Insert:** put a spool in, and the ACE pulls it to the printer by itself
+- **Load:** one button heats, loads, purges and docks the head. It never loads colder than the material needs
+- **Unload:** shapes and cools the tip, pulls it out, wipes the nozzle and docks
+- **Print:** the ACE keeps feeding while the head prints
+- **Tags:** finds the spool in Spoolman. Anycubic's own tags also work without Spoolman, if you turn that on
+- **Cable out in a print:** pauses, reconnects by itself, and Resume goes on
+- **Dryer:** set it in Fluidd, and see temperature and humidity there *
+- **Calibration:** `ACE_CALIBRATE` matches the feed to your head *
+- **Flash:** one command to put ace2k on, one to go back
+
+\* Built, but not tested yet. See [What is tested](#what-is-tested).
+
 ## What you gain and lose
 
 Compared with AFC's own ACE driver and the original firmware.
