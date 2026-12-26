@@ -27,6 +27,8 @@ COOLDOWN_S = 60.0
 TO_HEAD = ("feed", "load")
 END_KIND = {"feed": "done", "rollback": "done", "load": "loaded"}
 DRIVE_MM = 35.0  # from the slot's sensor to past the drive gear
+FULL_MM = 10.0  # so much pushed against a stuck tip, and the buffer is full
+SQUEEZE_MM = 18.0  # and it takes no more than this
 STILL_MM = 20.0  # so much motor without filament ends a move
 TAKE_MM = 0.01
 TURN_MM = 628.0  # of filament, for one turn of a full spool
@@ -67,6 +69,8 @@ class FakeLane:
         self.slack_mm = 10.0  # the head takes it up before the wheel turns
         self.squeeze_mm = 15.0  # the ACE pushes it on against a stuck tip
         self.slack_left = self.squeezed = 0.0
+        self.pressed_mm = 0.0  # against a tip that is stuck in the tube
+        self.taut = False  # the head pulls, and the ACE feeds nothing
         self.scale_source = "config"  # calibrated, and saved
         self.mode = "idle"
         self.error: str | None = None
@@ -104,6 +108,10 @@ class FakeLane:
     def spool_out(self) -> None:
         """The spool ends here, or a hand takes it out."""
         self.filled, self.end_mm = False, TAKE_MM
+
+    @property
+    def full(self) -> bool:
+        return self.pressed_mm >= FULL_MM
 
     def turn_wheel(self, mm: float) -> None:
         if self.wheel_turns:
@@ -260,6 +268,15 @@ class FakeFeed:
         if not forward:
             lane.missed = False
             lane.squeezed = 0.0
+            lane.taut = False
+            loose = min(step, lane.pressed_mm)  # the tip stays where it is
+            lane.pressed_mm -= loose
+            step -= loose
+            lane.encoder_mm -= loose
+            run.filament_mm -= loose
+            if not step:
+                run.still_mm = 0.0
+                return None
         if lane.in_drive and (turns or lane.tip_mm > lane.gears_mm + TAKE_MM):
             # The head has it: it moves only if the gears turn
             if turns:
@@ -271,6 +288,14 @@ class FakeFeed:
                 if lane.blocks and lane.tip_mm <= lane.block_at_mm:
                     stop_mm = lane.block_at_mm
                 moved = min(moved, stop_mm - lane.tip_mm)
+                if stop_mm != lane.block_at_mm:
+                    lane.tip_mm += lane.pressed_mm  # it has come free
+                    lane.pressed_mm = 0.0
+                else:
+                    more = min(step - moved, SQUEEZE_MM - lane.pressed_mm)
+                    lane.pressed_mm += more
+                    lane.encoder_mm += more
+                    run.filament_mm += more
             before = lane.encoder_mm
             lane.shift(moved)
             if (before - lane.tag_at_mm) // TURN_MM != (
@@ -298,6 +323,9 @@ class FakeFeed:
         ahead = follows and lane_index in self.extruders
         pulled = mm < 0.0 and lane.gripped  # the buffer takes the last bit
         above = not pulled and lane.tip_mm < lane.gears_mm - TAKE_MM
+        if follows and mm > 0.0 and any(x.full for x in self.unit.fake_lanes):
+            lane.taut = True  # the ACE feeds no lane then, and the gears slip
+            return
         if above or lane.missed:
             if ahead and mm > 0.0:
                 lane.push(mm)
@@ -514,6 +542,7 @@ class FakeAce2k:
         return {
             "lanes": [self._lane_status(lane) for lane in self.fake_lanes],
             "dryer": self.dryer.status(),
+            "pulled_any": any(x.full for x in self.fake_lanes),
             **(self.env if online else self.NO_ENV),
         }
 
@@ -523,6 +552,8 @@ class FakeAce2k:
         # A slot that changes is an event, it doesn't wait for the report
         return {
             "insert": lane.filled if lane.reported else None,
+            "rest": not lane.full and not lane.taut,
+            "pushed": lane.taut,
             "mode": lane.reported.get("mode"),
             "error": lane.reported.get("error"),
             "encoder_mm": lane.reported.get("encoder_mm"),

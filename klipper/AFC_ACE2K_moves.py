@@ -3,8 +3,8 @@
 # This file may be distributed under the terms of the GNU GPLv3 license.
 from __future__ import annotations
 
-from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, Callable, Iterator
+from contextlib import contextmanager, suppress
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Iterator
 
 from klippy.gcode import CommandError
 
@@ -92,8 +92,9 @@ class Moves:
         self.ace = ace
         self.feed = ace.feed  # see "Host interface" there
         self.settings = settings
-        # How far a parked tip is before the head's switch, mm. Not there: not
-        # known. Only in memory, because the switch can always tell
+        # How far a waiting tip is before the head's switch, mm. Past it: less
+        # than 0. Not there: not known. Only in memory, because the switch can
+        # always tell
         self.gaps: dict[str, float] = {}
         self._locks = (reactor.mutex(), reactor.mutex())  # one per reader
         self._holders: set[str] = set()
@@ -277,6 +278,8 @@ class Moves:
             if event["kind"] != "blocked" or mm <= near:
                 return
             mode = "feed"  # a short "load" winds back to look for the tag
+        with suppress(MoveFailed):
+            self.relax(lane)  # or no other lane is fed, also in a print
         raise MoveFailed(
             lane,
             f"{TEXT['blocked']}, or the ACE doesn't grip it. Look at the tube "
@@ -291,12 +294,53 @@ class Moves:
             raise MoveFailed(lane, OFFLINE)
         return mm
 
+    # The buffers
+
+    def _full(self, lane: AFCLane) -> bool:
+        """Whether the lane's buffer can be the full one. The ACE has one
+        switch for all four, and two more for each lane that rule it out."""
+        slot = self.slot(lane)
+        return self._any_full() and not slot["rest"] and not slot["pushed"]
+
+    def _any_full(self) -> bool:
+        return bool(self.ace.get_status(0.0)["pulled_any"])
+
+    def relax(self, lane: AFCLane) -> float:
+        """Wind back a little while the lane's buffer is full: the ACE feeds
+        no lane that follows as long as one is. Returns how far, in mm."""
+        s = self.settings
+        back = 0.0
+        for _ in range(s.relax_steps):
+            self.reactor.pause(self.reactor.monotonic() + s.sensor_wait)
+            if not self._full(lane):
+                break
+            gap = self.gaps.get(lane.name)
+            event = self._run(
+                lane, "rollback", s.relax_step, s.switch_speed, "done"
+            )
+            back -= event["filament_mm"]
+            if gap is not None:
+                self.gaps[lane.name] = gap - event["filament_mm"]
+        return back
+
+    def relax_waiting(self, lanes: Iterable[AFCLane]) -> None:
+        """Relax every lane that only waits. Not inside its hold(): the lane
+        that is about to load can hold the same reader."""
+        for lane in lanes:
+            if not self._any_full():
+                return
+            if lane.loaded_to_hub and not lane.tool_loaded:
+                with suppress(MoveFailed):  # the load will tell
+                    self.relax(lane)
+
     # To and from the head's switch
 
     def to_switch(self, lane: AFCLane, mode: str = "feed") -> None:
         """Bring a tip that is anywhere in the tube to the head's switch, which
         stops the feed. In a "load" the ACE also looks for the tag."""
         s = self.settings
+        if self._known_past_switch(lane):
+            return
         if not at_switch(lane):
             most = self.gaps.get(lane.name, s.tube_length) + s.search_length
             self._push(
@@ -342,9 +386,28 @@ class Moves:
         self._run(lane, "feed", s.hold_length, s.hold_speed, "done")
 
     def insert(self, lane: AFCLane) -> None:
-        """Bring a spool to the head's switch while its tag is read. It waits
-        there: every insert and every ACE_READ_TAG ends here."""
+        """Bring a spool to the head's switch while its tag is read, and on
+        through the head's inlet. It waits there: every insert and every
+        ACE_READ_TAG ends here."""
         self.to_switch(lane, "load")
+        if not lane.tool_loaded:  # a load can have been faster
+            self._through_inlet(lane)
+
+    def _through_inlet(self, lane: AFCLane) -> None:
+        s = self.settings
+        for _ in range(s.inlet_tries):
+            event = self._run(
+                lane, "feed", s.inlet_length, s.switch_speed, "done", "blocked"
+            )
+            back = self.relax(lane)
+            if event["kind"] == "done":
+                self.gaps[lane.name] = back - event["filament_mm"]
+                return
+        raise MoveFailed(
+            lane,
+            "its tip catches at the head's inlet. Eject it, cut the tip "
+            "straight, and look into the inlet",
+        )
 
     def read_again(self, lane: AFCLane) -> None:
         """Take the filament back from the head's switch, and bring it there
@@ -353,13 +416,17 @@ class Moves:
         if self._not_known_at_switch(lane):
             self._back_past_switch(lane)
         self.to_switch(lane)
-        self._run(lane, "rollback", s.read_length, s.speed, "done")
+        way = s.read_length - self.gaps[lane.name]
+        self._run(lane, "rollback", way, s.speed, "done")
         self.gaps[lane.name] = s.read_length
         self.insert(lane)
 
     def _not_known_at_switch(self, lane: AFCLane) -> bool:
         """The switch sees filament, but its tip can be anywhere behind it."""
-        return at_switch(lane) and self.gaps.get(lane.name) != 0.0
+        return at_switch(lane) and self.gaps.get(lane.name, 1.0) > 0.0
+
+    def _known_past_switch(self, lane: AFCLane) -> bool:
+        return at_switch(lane) and self.gaps.get(lane.name, 1.0) <= 0.0
 
     # Load
 
@@ -372,7 +439,8 @@ class Moves:
                 self._back_out(head)
             self.to_switch(lane)
             before = head.wheel.pulse_count if head.wheel else 0
-            self._push(lane, "feed", s.gears_length, s.speed, s.near_gears)
+            way = s.gears_length + self.gaps[lane.name]
+            self._push(lane, "feed", way, s.speed, s.near_gears)
             if to_gears:
                 return
             # A stuck wheel can't tell whether the head takes the filament.
@@ -390,7 +458,15 @@ class Moves:
                 )
             if self._catch(head):
                 return
+        others = self._any_full() and not self._full(lane)
         self._back_out(head)
+        if others:
+            raise MoveFailed(
+                lane,
+                "the ACE did not feed it on, because the buffer of "
+                "another lane is full. Eject the lanes that wait, then load "
+                "again",
+            )
         raise MoveFailed(
             lane,
             "the head's gears did not take the filament, two times. It waits "

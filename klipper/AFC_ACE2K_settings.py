@@ -49,6 +49,14 @@ class Settings:
     pull_speed, switch_speed = 60.0, 40.0  # to the switch, and back past it
     search_length = 150.0  # so much further than expected a tip is looked for
     clear_length = 800.0  # from the nozzle back past the switch
+    # A new spool goes on past the switch, so a tip that catches at the head's
+    # inlet does that now and not at the start of a print. A caught tip lets the
+    # ACE squeeze in about 18 mm, so this much means that it is through
+    inlet_length = 50.0
+    inlet_tries = 3
+    relax_step = 10.0  # back, until the buffer isn't full: one was enough
+    relax_steps = 3
+    sensor_wait = 0.5  # until the buffer's switches are reported, s
     # A new spool. Its tag is read in one long pull, which the ACE may stop for
     # up to proof_wait seconds, to turn the spool back and forth at the tag. A
     # full spool needs more than one turn, 628 mm, to bring its tag by

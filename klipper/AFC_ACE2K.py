@@ -322,6 +322,11 @@ class afcACE2K(afcUnit):
                 # From now on, filament at the head's switch is this lane's
                 cur_lane.loaded_to_hub = True
                 self.afc.save_vars()
+                self.moves.relax_waiting(
+                    x
+                    for x in self.lanes.values()
+                    if x.name not in self.inserts.running
+                )
                 try:
                     self.moves.load(head, load_to_gears)
                 except CommandError:

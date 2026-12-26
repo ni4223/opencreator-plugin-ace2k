@@ -535,7 +535,7 @@ class ModulesTest(base.Ace2kTest):
         self.run_for(40.0)
         for n in (1, 2, 3):
             self.assertEqual(self.lane(n).spool_id, n + 6)
-            self.assertAlmostEqual(tubes[n - 1].tip_mm, 920.0, delta=8.0)
+            self.assertAlmostEqual(tubes[n - 1].tip_mm, 970.0, delta=8.0)
         self.load()
         self.assertLoaded()
 

@@ -39,14 +39,15 @@ def record(**values) -> dict:
 
 
 class InsertTest(base.Ace2kTest):
-    def assertWaits(self, n: int = 1) -> None:
-        """At the switch of its head, and not in the head."""
+    def assertWaits(self, n: int = 1, past_mm: float = 50.0) -> None:
+        """Just past the switch of its head, and not in the head."""
         lane, fake = self.lane(n), self.m.ace.fake_lanes[n - 1]
         self.assertTrue(lane.prep_state and lane.loaded_to_hub)
         self.assertFalse(lane.tool_loaded)
         self.assertEqual(lane.status, AFCLaneState.LOADED)
-        self.assertGreaterEqual(fake.tip_mm, fake.switch_mm)
-        self.assertLess(fake.tip_mm, fake.switch_mm + 15.0)
+        self.assertGreaterEqual(fake.tip_mm, fake.switch_mm + past_mm)
+        self.assertLess(fake.tip_mm, fake.switch_mm + past_mm + 15.0)
+        self.assertFalse(fake.full)
         self.assertIsNone(fake.run)
         self.assertEqual(self.unit.inserts.running, set())
 
@@ -88,7 +89,7 @@ class SpoolTest(InsertTest):
             self.run_for(20.0)
         self.assertWaits()
         self.assertSpool(7)
-        self.assertEqual(self.modes(), ["load"])  # one pull, and never back
+        self.assertEqual(self.modes(), ["load", "feed"])  # and never back
         self.assertEqual(inserted, [self.lane()])
         self.assertEqual(macro, ["lane1"])
         self.assertEqual(m.saved()["lane1"]["spool_id"], 7)
@@ -117,7 +118,7 @@ class SpoolTest(InsertTest):
         self.assertNoSpool()
         self.assertSaid("run ACE_READ_TAG LANE=1")
         self.assertEqual(self.spoolman.asked, [])
-        self.assertEqual(self.modes(), ["load"])
+        self.assertEqual(self.modes(), ["load", "feed"])
 
     def test_the_load_from_the_switch_winds_nothing_back(self):
         """Also after a way in that was blocked once."""
@@ -131,7 +132,7 @@ class SpoolTest(InsertTest):
                 self.assertLoaded()
                 self.assertEqual(
                     self.modes(),
-                    ["load", *["feed"] * (blocks + 2), "assist_both"],
+                    ["load", *["feed"] * (blocks + 3), "assist_both"],
                 )
 
     def test_put_in_while_klipper_was_off(self):
@@ -225,6 +226,115 @@ class SpoolTest(InsertTest):
         self.assertSpool(7)
 
 
+class InletTest(InsertTest):
+    """A tip that catches at the head's inlet, just past its switch."""
+
+    def catches(self, times: int, n: int = 1):
+        self.start()
+        fake = self.put_in(n, TAG if n == 1 else OTHER_TAG)
+        fake.block_at_mm, fake.blocks = fake.switch_mm + 1.0, times
+        self.run_for(50.0)
+        return fake
+
+    def test_it_comes_free(self):
+        for times in (1, 2):
+            with self.subTest(times):
+                self.catches(times)
+                self.assertWaits(past_mm=50.0)
+                self.assertSpool(7)
+                self.assertSaid("catches", 0)
+                self.load()
+                self.assertLoaded()
+
+    def test_it_does_not(self):
+        """The user hears it at the insert, and no other lane is held up."""
+        fake = self.catches(99)
+        self.assertSaid("its tip catches at the head's inlet")
+        self.assertEqual(self.modes().count("feed"), 3)
+        self.assertFalse(fake.full)
+        self.assertIsNone(fake.run)
+        self.assertNotIn("lane1", self.unit.moves.gaps)
+        self.assertEqual(self.m.extruders[0].heater.target_temp, 0.0)
+
+    def test_the_way_to_the_gears_is_shorter(self):
+        self.start()
+        self.put_in()
+        self.run_for(30.0)
+        gap = self.unit.moves.gaps["lane1"]
+        self.assertAlmostEqual(gap, -50.0, delta=1.0)
+        self.load()
+        self.assertLoaded()
+        self.assertIn(("feed", 600.0 + gap, 80.0), self.fed())
+
+
+class FullBufferTest(InsertTest):
+    """The ACE has one "full" switch for all four lanes, and feeds no lane
+    that follows while it is on."""
+
+    def squeezed(self, n: int = 2):
+        self.start()
+        self.put_in(1)
+        self.put_in(n, OTHER_TAG)
+        self.run_for(60.0)
+        fake = self.m.ace.fake_lanes[n - 1]
+        fake.block_at_mm, fake.blocks = fake.tip_mm, 99
+        fake.pressed_mm = 18.0
+        return fake
+
+    def test_a_lane_that_waits_is_relaxed_first(self):
+        for n in (2, 3):  # at the same reader, and at the other one
+            with self.subTest(n):
+                fake = self.squeezed(n)
+                tip_mm = fake.tip_mm
+                self.load()
+                self.assertLoaded()
+                self.assertFalse(fake.full)
+                self.assertEqual(fake.tip_mm, tip_mm)
+                self.assertEqual(self.modes(n)[-1], "rollback")
+                self.assertCounts(pauses=0)
+
+    def test_it_stays_full(self):
+        """The message must not send the user to the head."""
+        fake = self.squeezed()
+        self.unit.moves.relax_waiting = lambda lanes: None
+        self.load()
+        self.assertFailed("the buffer of another lane is full", False)
+        self.assertTrue(fake.full)
+        self.assertSaid("gears did not take", 0)
+
+    def test_a_spool_stuck_in_the_tube_while_another_prints(self):
+        self.in_head(printing=True)
+        fake = self.put_in(2, OTHER_TAG)
+        fake.block_at_mm, fake.blocks = 500.0, 99
+        self.run_for(60.0)
+        self.assertSaid("lane2: the spool wasn't pulled in")
+        self.assertFalse(fake.full)
+        self.assertFollows(1)
+        self.assertCounts(pauses=0)
+
+    def test_a_lane_in_error_is_relaxed_too(self):
+        fake = self.squeezed()
+        fake.mode, fake.error = "error", "motor_stalled"
+        self.load()
+        self.assertLoaded()
+        self.assertFalse(fake.full)
+
+    def test_a_spool_that_was_never_pulled_in_stays(self):
+        self.squeezed(3)
+        self.lane(3).loaded_to_hub = False
+        self.unit.moves.relax_waiting(self.unit.lanes.values())
+        self.assertNotIn("rollback", self.modes(3))
+
+    def test_no_lane_is_moved_without_need(self):
+        self.start()
+        self.put_in(1)
+        self.put_in(3, OTHER_TAG)
+        self.run_for(30.0)
+        self.load()
+        self.assertLoaded()
+        self.assertEqual(self.modes(3), ["load", "feed"])
+
+
 class TwoSpoolsTest(InsertTest):
     def test_same_reader(self):
         """The second one is held at once, and follows when its tag can be
@@ -240,7 +350,10 @@ class TwoSpoolsTest(InsertTest):
                 self.assertIsNone(held.run)
                 self.assertSaid("lane2: the ACE holds")
                 self.run_for(35.0)
-                for n, modes in ((1, ["load"]), (2, ["feed", "load"])):
+                for n, modes in (
+                    (1, ["load", "feed"]),
+                    (2, ["feed", "load", "feed"]),
+                ):
                     self.assertWaits(n)
                     self.assertSpool(n + 6, n)
                     self.assertEqual(self.modes(n), modes)
@@ -405,7 +518,7 @@ class TagTest(InsertTest):
         self.start()
         self.spoolman.answer_s = 10.0
         self.put_in()
-        self.run_for(18.0)
+        self.run_for(20.0)
         self.assertEqual(len(self.spoolman.asked), 1)
         self.fake.spool_out()
         self.m.set_switch(0, False)
@@ -556,7 +669,7 @@ class RecordTest(InsertTest):
                 self.start(unit=unit)
                 self.spoolman.answer_s = 10.0
                 self.put_in_record()
-                self.run_for(18.0)
+                self.run_for(20.0)
                 self.assertEqual(len(self.spoolman.asked), 1)
                 self.fake.spool_out()
                 self.m.set_switch(0, False)
@@ -569,7 +682,7 @@ class RecordTest(InsertTest):
         self.start()
         self.spoolman.answer_s = 10.0
         fake = self.put_in()
-        self.run_for(18.0)
+        self.run_for(20.0)
         self.assertEqual(len(self.spoolman.asked), 1)
         fake.uid = None
         self.run_for(20.0)
@@ -583,7 +696,7 @@ class RecordTest(InsertTest):
         self.start(unit="remember_spool: True")
         self.spoolman.answer_s = 10.0
         self.put_in_record()
-        self.run_for(18.0)
+        self.run_for(20.0)
         self.assertEqual(len(self.spoolman.asked), 1)
         self.fake.spool_out()
         self.m.set_switch(0, False)
@@ -684,7 +797,9 @@ class TroubleTest(InsertTest):
         self.assertSaid("something in the tube blocks")
         self.assertSaid("To try again, run ACE_READ_TAG LANE=1")
         # Only the first pull looks for the tag. Then nothing any more
-        self.assertEqual(self.modes(), ["load", "feed", "feed", "feed"])
+        self.assertEqual(
+            self.modes(), ["load", "feed", "feed", "feed", "rollback"]
+        )
         self.assertIsNone(fake.run)
         self.assertCounts(pauses=0)
         self.assertEqual(self.lane().spool_id, 7)  # the tag was read before
@@ -783,6 +898,8 @@ class TroubleTest(InsertTest):
         self.load()
         self.assertLoaded()
         self.assertNotIn("load", self.modes())
+        self.assertEqual(self.modes()[-1], "assist_both")
+        self.assertSaid("wasn't pulled in", 0)
         self.assertEqual(self.unit.inserts.running, set())
 
     def test_an_eject_on_the_way(self):
@@ -795,7 +912,7 @@ class TroubleTest(InsertTest):
         self.assertFalse(self.fake.filled)
         lane = self.lane()
         self.assertEqual((lane.status, lane.spool_id), ("None", None))
-        self.assertEqual(self.modes(), ["load", "unload"])
+        self.assertEqual(self.modes(), ["load", "feed", "unload"])
 
     def test_a_long_command_does_not_hold_it_up(self):
         m = self.start()
