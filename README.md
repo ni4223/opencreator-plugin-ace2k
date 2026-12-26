@@ -1,12 +1,11 @@
 # ACE 2 Pro plugin for OpenCreator
 
-Use an Anycubic ACE 2 Pro on a FlashForge Creator 5. It finds your spools in Spoolman by the tag's UID,
-and checks every load and unload.
+**Put a spool in your ACE 2 Pro, and the Creator 5 knows which one it is.**
 
-It has two parts:
+The ACE reads the tag's UID, finds the spool in Spoolman, and feeds it to the printer.
 
-1. **New firmware for the ACE**, called [ace2k](https://github.com/tobecwb/ace2k). It replaces Anycubic's.
-2. **This plugin**, which lets OpenCreator talk to that firmware.
+To do that, the ACE needs a different firmware, called [ace2k](https://github.com/tobecwb/ace2k). This plugin
+puts it on the ACE and makes it work with OpenCreator.
 
 > **Early test version.** It has only run on one printer. Stay near the printer when you use it.
 > Changing the ACE's firmware may void its warranty. You can go back at any time.
@@ -39,30 +38,39 @@ What you give up: only one ACE works, with one slot for each head.
 
 ## Install
 
-**1. Install the plugin.** Log in to the printer and install. Use your printer's address for `PRINTER_IP`:
+### 1. In Fluidd: get ready
+
+1. Press unload for each head that has filament from the ACE.
+2. Press eject for each slot, and take the spools out. The ACE can't have filament in it while its firmware changes.
+3. If the ACE was drying, stop it and wait 10 minutes.
+4. Open **Configuration**, make a folder called `ace_firmware`, and upload `AFC_ACE2PRO.bin` into it.
+
+### 2. In SSH: install
+
+Log in, with your printer's address for `PRINTER_IP`:
 
 ```sh
 ssh opencreator@PRINTER_IP
+```
+
+Install the plugin, then wait a minute while Klipper restarts:
+
+```sh
 oc-plugin install ace2k
 ```
 
-Nothing changes on the ACE yet.
-
-**2. Empty the ACE.** Unload every head, then eject all four slots. If the dryer was on, stop it and wait 10 minutes.
-
-**3. Add the original firmware.** In Fluidd, open **Configuration**, make a folder called `ace_firmware`, and
-upload `AFC_ACE2PRO.bin` into it.
-
-**4. Change the ACE's firmware.** Type this, read what it says, then type `yes`:
+Change the ACE's firmware. Read what it says, then type `yes`:
 
 ```sh
 oc-ace-firmware ace2k
 ```
 
-It takes about 3 minutes. **Don't switch anything off and don't restart Klipper** until you see `DONE.`
+This takes about 3 minutes. **Don't switch anything off and don't restart Klipper** until you see `DONE.`
 If you see `STOPPED.`, do what it says after `Next:`.
 
-**5. Try it with one spool.** Use PLA or PETG:
+### 3. Try one spool
+
+Use PLA or PETG:
 
 1. Push the filament into slot 1. The ACE pulls it in and stops by itself.
 2. In Fluidd, set the material for that slot.
@@ -89,8 +97,8 @@ If you see `STOPPED.`, do what it says after `Next:`.
 
 ## Go back to the original
 
-1. Unload every head and eject all four slots. Stop the dryer and wait 10 minutes.
-2. Put the original firmware back. Wait for `DONE.`:
+1. In Fluidd, take all the filament out and stop the dryer, as in part 1 of the install.
+2. In SSH, put the original firmware back. Read what it says, type `yes`, and wait for `DONE.`:
 
    ```sh
    oc-ace-firmware original
