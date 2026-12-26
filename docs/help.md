@@ -49,7 +49,7 @@ Installing again says `already installed`. Remove it first:
 
 ```sh
 oc-plugin remove ace2k
-oc-plugin install https://github.com/ni4223/opencreator-plugin-ace2k.git
+oc-plugin install ace2k
 ```
 
 ## The flash window closed

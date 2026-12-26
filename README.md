@@ -42,7 +42,7 @@ What you give up: only one ACE works, with one slot for each head.
 
 ```sh
 ssh opencreator@PRINTER_IP
-oc-plugin install https://github.com/ni4223/opencreator-plugin-ace2k.git
+oc-plugin install ace2k
 ```
 
 Nothing changes on the ACE yet.
