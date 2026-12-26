@@ -30,7 +30,8 @@ What you give up: only one ACE works, with one slot for each head.
 ## You need
 
 - A Creator 5 with the newest OpenCreator, with Klipper running on the printer itself. Tunneled setups
-  (Klipper on a Raspberry Pi) aren't supported yet
+  (Klipper on a Raspberry Pi) aren't supported yet: we don't have one to test on, and the install stops there.
+  You're free to try and adapt it. Tell us how it goes
 - One ACE 2 Pro, plugged into the printer and working
 - [AFC_ACE2PRO.bin](https://github.com/AFCProject/AFC-Klipper-Add-On/blob/main/firmwares/ACE2/AFC_ACE2PRO.bin),
   the original firmware. Download it now. It's your way back
