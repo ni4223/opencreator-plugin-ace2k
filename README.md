@@ -77,11 +77,11 @@ you test:
 
 This copies files. It doesn't flash the ACE yet.
 
-1. On your computer, [download the ZIP](https://github.com/ni4223/creator5-ace2k/archive/refs/heads/main.zip) and unpack it.
+1. On your computer, [download the ZIP](https://github.com/ni4223/opencreator-plugin-ace2k/archive/refs/heads/main.zip) and unpack it.
 2. In a terminal, go to the folder that holds the unpacked folder. Copy it to the printer:
 
    ```sh
-   scp -r creator5-ace2k-main opencreator@PRINTER_IP:/usr/data/creator5-ace2k
+   scp -r opencreator-plugin-ace2k-main opencreator@PRINTER_IP:/usr/data/creator5-ace2k
    ```
 
 3. Log in: `ssh opencreator@PRINTER_IP`
