@@ -283,7 +283,7 @@ Fluidd can't put it in a group: type it in the console.
 
 | Works, on one printer | Not tested |
 |---|---|
-| The plugin installed over a hand-copied setup, then one PLA print that loaded its head from slot 1. Flash to ace2k and back, before it was a plugin | **Removing, disabling or updating the plugin, and flashing with it, on a real printer.** These ran only in tests on a computer |
+| The plugin: install from GitHub on OpenCreator 0.2.3, remove, install again. An ACE that still had ace2k was used again without a flash. A PLA print that loaded its head from slot 1, then unload and eject | **Disabling or updating the plugin, and flashing with it, on a real printer.** These ran only in tests on a computer. Flashing to ace2k and back worked before it was a plugin |
 | Spool in, load, unload, eject | A new spool and Resume after a runout. The one runout we tried was missed, see "When a spool runs out" |
 | PLA in two colours, 65 of 68 layers, until the spool ran out | T0's load check. Its filament wheel often didn't turn, cause unknown |
 | PETG with one head, 24 minutes | Long or fast prints, and power lost in a print |
