@@ -63,7 +63,7 @@ you test:
 
 This copies files. It doesn't flash the ACE yet.
 
-1. On your computer, download this repository as a ZIP and unpack it.
+1. On your computer, [download the ZIP](https://github.com/ni4223/creator5-ace2k/archive/refs/heads/main.zip) and unpack it.
 2. In a terminal, go to the folder that holds the unpacked folder. Copy it to the printer:
 
    ```sh
