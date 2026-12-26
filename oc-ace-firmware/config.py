@@ -4,10 +4,12 @@ The one place that knows how the ACE is switched on:
 - the original firmware by a line in printer.cfg, `[include ace/ace-2-pro.cfg]`, or by a file of
   the user's own in custom/klipper/ that has this line. That file goes off and on as a whole,
   because the rest of it belongs to the same driver;
-- ace2k by a line in printer.cfg, `[include ace/ace2k.cfg]`.
+- ace2k by the file ace/ace2k-on.cfg, which the plugin's config/switch.cfg includes. So it is only
+  on while the plugin is, and an update of printer.cfg can't lose it. An older install used a line
+  in printer.cfg, `[include ace/ace2k.cfg]`: that counts too, and migrate() replaces it.
 
 use(None) switches both off: Klipper then runs without an ACE, whatever is on it. Every change
-goes through that state, so a cut in the middle can't leave a config that doesn't fit.
+goes through that state, so a cut in the middle can't leave both on.
 """
 
 import filecmp
@@ -32,15 +34,16 @@ OFF = ".off-for-ace2k"
 AFC_STATE = "AFC/AFC.var.unit"
 BACKED_UP = ("custom", "ace", "AFC")
 
-# A module that another one can't be loaded without
-IMPORT = re.compile(r"^from extras\.(\w+) import", re.M)
 # Sections of ace2k and its driver, which SAVE_CONFIG may have put into printer.cfg
-NEW_SECTION = re.compile(r"(mcu )?ace2k\b|AFC_ACE2K\b", re.I)
+NEW_SECTION = re.compile(r"(mcu )?ace2k(_\w+)?\b|AFC_ACE2K\b", re.I)
 # Sections that only work next to an ACE config, so they may not be anywhere else
 ACE_SECTION = re.compile(
     NEW_SECTION.pattern + r"|AFC_ACE2(_| |$)|AFC_hub ACE_|AFC_lane lane\d|temperature_sensor ACE_",
     re.I,
 )
+# What ace2k's config can't work without. The hubs are at its end, so a cut file lacks them
+NEEDED = ("[mcu ace2k]", "[ace2k]", "[AFC_ACE2K ", "[AFC_lane ", "[AFC_hub ")
+REINSTALL = "Type: oc-plugin remove ace2k\nThen install the plugin again, as in the README."
 
 
 class ConfigError(Exception):
@@ -69,8 +72,9 @@ class Config:
                 for path in glob.glob(
                     f"{glob.escape(str(file.parent))}/{name.strip()}", recursive=True
                 )
+                or [file.parent / name.strip()]  # Klipper wants it, but it isn't there
             ]
-            waiting += found[file]
+            waiting += [path for path in found[file] if path.is_file() or path.is_symlink()]
         return found
 
     def _switches(self, name):
@@ -87,44 +91,73 @@ class Config:
     def check(self, target):
         """Raise ConfigError when a switch to target wouldn't work."""
         self.active()
-        include = self.s.new_include if target == ACE2K else self.s.old_include
-        needed = [self.root / include]
         if target == ACE2K:
-            needed += self._modules()
-        for file in needed:
+            enable = f"Type: oc-plugin enable ace2k\nIf that doesn't help: {REINSTALL}"
+            needed = {self.root / self.s.new_include: REINSTALL}
+            needed[self.root / self.s.plugin_include] = enable
+            needed |= {self.s.klippy / "plugins" / name: enable for name in self.s.new_modules}
+        else:
+            needed = {self.root / self.s.old_include: "Update OpenCreator first."}
+        for file, advice in needed.items():
             if not file.is_file():
-                raise ConfigError(f"A file is missing: {file}\nUpdate OpenCreator first.")
+                raise ConfigError(f"A file is missing: {file}\n{advice}")
+        if target == ACE2K and not self.complete():
+            file = self.root / self.s.new_include
+            raise ConfigError(f"This file isn't complete: {file}\nDelete it. {REINSTALL}")
+        own = self.check_switches()
+        for file, section, saved in self.sections(ACE_SECTION, but=own):
+            if saved and NEW_SECTION.match(section):
+                continue  # use() takes these out itself
+            if NEW_SECTION.match(section):
+                home = self.root / self.s.new_include
+            else:
+                home = own[0] if own else self.root / self.s.old_include
+            raise ConfigError(
+                f"[{section}] in {file} belongs to the ACE, so it would stop Klipper "
+                f"when the ACE's config changes.\nMove it into {home}."
+            )
+
+    def check_switches(self):
+        """The user's own files that switch the ACE on. ConfigError: one that can't be switched."""
         own = []
         for name in (self.s.old_include, self.s.new_include):
             for file in self._switches(name):
                 if name == self.s.old_include and file.parent == self.own_folder:
                     own.append(file)
+                elif file == self.root / self.s.new_switch:
+                    continue
                 elif file != self.main or not _include(name, on=True).search(_read(file)):
+                    old = f"Put this one into printer.cfg: [include {name}]"
+                    new = "Restart Klipper, then try again."
                     raise ConfigError(
                         f"{file} switches the ACE on in a way I can't switch off.\n"
-                        f"Take that line out, and put this one into printer.cfg: [include {name}]"
+                        f"It includes {name}. Take that line out. "
+                        f"{old if name == self.s.old_include else new}"
                     )
-        for file in sorted(self._files().keys() - own):
+        return own
+
+    def complete(self):
+        """Whether ace2k's config is there, and not empty or cut short."""
+        file = self.root / self.s.new_include
+        text = _read(file) if file.is_file() else ""
+        return all(f"\n{section}" in f"\n{text}" for section in NEEDED)
+
+    def sections(self, pattern, but=()):
+        """(file, section, whether SAVE_CONFIG put it there) for each section outside the ACE's."""
+        for file in sorted(self._files().keys() - but):
             for line in _read(file).splitlines():
                 section = re.match(r"(#\*# )?\[([^\]]+)\]", line)
-                if not section or not ACE_SECTION.match(section[2]):
-                    continue
-                if section[1] and NEW_SECTION.match(section[2]):
-                    continue  # use() takes these out itself
-                home = own[0] if own else self.root / self.s.old_include
-                raise ConfigError(
-                    f"[{section[2]}] in {file} belongs to the ACE, so it would stop Klipper "
-                    f"when the ACE's config changes.\nMove it into {home}."
-                )
+                if section and pattern.match(section[2]):
+                    yield file, section[2], bool(section[1])
 
-    def _modules(self):
-        """The modules that ace2k's config needs, followed from import to import."""
-        found = [self.s.extras / name for name in self.s.new_modules]
-        for file in found:  # grows while it runs
-            if file.is_file():
-                needed = [self.s.extras / f"{name}.py" for name in IMPORT.findall(_read(file))]
-                found += [module for module in needed if module not in found]
-        return found
+    def overridden(self):
+        """The user's own versions of the ACE's macros: Klipper reads the ACE's after them."""
+        names = []
+        for file in (self.root / self.s.new_include, self.root / self.s.macros):
+            names += re.findall(r"^\[gcode_macro (\w+)\]", _read(file), re.M)
+        macros = re.compile(rf"gcode_macro ({'|'.join(names)})$", re.I)
+        extended = self.root / self.s.extended_macros
+        return [f"[{name}] in {file}" for file, name, _ in self.sections(macros, but={extended})]
 
     def port(self):
         """The port that ace2k's config names."""
@@ -176,6 +209,7 @@ class Config:
         _write(self.main, text)
         for file in self._switches(self.s.old_include):
             file.rename(file.with_name(file.name + OFF))
+        (self.root / self.s.new_switch).unlink(missing_ok=True)
         os.sync()
         if firmware is None:
             return
@@ -185,14 +219,27 @@ class Config:
             _write(self.root / AFC_STATE, _read(last / AFC_STATE))
         if firmware == ACE2K:
             if last:
-                text = add_saved(text, split_saved(_read(last / "printer.cfg"))[1])
-            _write(self.main, _switch_on(text, self.s.new_include, after=self.s.old_include))
+                _write(self.main, add_saved(text, split_saved(_read(last / "printer.cfg"))[1]))
+            self._switch_on_ace2k()
         elif own := list(self.own_folder.glob("*" + OFF)):
             for file in own:
                 file.rename(file.with_name(file.name.removesuffix(OFF)))
         else:
             _write(self.main, _switch_on(text, self.s.old_include))
         os.sync()
+
+    def migrate(self):
+        """Replace the line of an older install in printer.cfg. The ACE stays on."""
+        text = _read(self.main)
+        if (off := _switch_off(text, self.s.new_include)) != text:
+            self._switch_on_ace2k()
+            _write(self.main, off)
+
+    def _switch_on_ace2k(self):
+        name = Path(self.s.new_include).name  # in the same folder
+        _write(
+            self.root / self.s.new_switch, f"# oc-ace-firmware made this file\n[include {name}]\n"
+        )
 
 
 # --- printer.cfg as text ---------------------------------------------------------------------
@@ -206,15 +253,12 @@ def _switch_off(text, name):
     return _include(name, on=True).sub(r"#\1", text)
 
 
-def _switch_on(text, name, after=None):
-    """Uncomment the include line of name, or add it: below that of after, else at the end."""
+def _switch_on(text, name):
+    """Uncomment the include line of name, or add it at the end."""
     line = _include(name, on=False)
     if line.search(text):
         return line.sub(r"\1", text, count=1)
     new = f"[include {name}]\n"
-    anchor = after and _include(after, on=False).search(text)
-    if anchor:
-        return f"{text[: anchor.end()]}\n{new}{text[anchor.end() + 1 :]}"
     head, start, saved = text.partition(SAVED_START)
     return f"{head.rstrip()}\n\n{new}\n{start}{saved}"
 

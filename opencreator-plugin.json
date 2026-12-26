@@ -1,0 +1,21 @@
+{
+  "id": "ace2k",
+  "name": "ACE 2 Pro with ace2k",
+  "version": "0.1.0",
+  "description": "Use an Anycubic ACE 2 Pro with the open ace2k firmware. After the install, flash it with oc-ace-firmware",
+  "requires": {"modes": ["soc"]},
+  "klippy_extras": [
+    "sections/AFC_ACE2K.py",
+    "sections/ace2k.py",
+    "sections/ace2k_driver.py",
+    "sections/ace2k_env.py",
+    "sections/ace2k_tag.py",
+    "oc-ace-firmware/ace2k_mips_baud.py"
+  ],
+  "klipper_config": "config/switch.cfg",
+  "scripts": {
+    "install": "scripts/install.sh",
+    "update": "scripts/update.sh",
+    "uninstall": "scripts/uninstall.sh"
+  }
+}

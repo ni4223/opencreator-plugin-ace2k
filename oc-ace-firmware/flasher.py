@@ -37,7 +37,7 @@ def load(pyz):
 def command(s, image, port):
     """The flasher's command line. The same for both directions."""
     return [
-        sys.executable, str(s.here / "flasher.py"), str(s.flasher),
+        sys.executable, str(s.program / "flasher.py"), str(s.flasher),
         str(image.file), "--version", image.firmware.version, "--port", port, "--yes",
         "--moonraker", s.moonraker, "--calibration-dir", str(s.work), "--config-follows",
     ]  # fmt: skip

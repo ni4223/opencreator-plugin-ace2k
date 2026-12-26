@@ -6,12 +6,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from extras.ace2k_link import OFFLINE
-from extras.AFC_ACE2K_moves import NOT_FEEDING, MoveFailed, slot_of
+from .ace2k_link import OFFLINE
+from .AFC_ACE2K_moves import NOT_FEEDING, MoveFailed, slot_of
 
 if TYPE_CHECKING:
-    from extras.AFC_ACE2K import afcACE2K
     from extras.AFC_lane import AFCLane
+
+    from .AFC_ACE2K import afcACE2K
 
 RETRY_S = 1.0  # between two starts of a follow
 

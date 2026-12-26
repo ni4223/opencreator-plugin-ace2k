@@ -12,31 +12,30 @@ import traceback
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Callable, Iterator
 
-from extras.ace2k_link import OFFLINE
 from extras.AFC import State
-from extras.AFC_ACE2K_calibrate import Calibration
-from extras.AFC_ACE2K_dryer import DryerRow
-from extras.AFC_ACE2K_follow import FollowCheck
-from extras.AFC_ACE2K_head import Head
-from extras.AFC_ACE2K_insert import Inserts
-from extras.AFC_ACE2K_moves import (
+from extras.AFC_lane import AFCLaneState
+from extras.AFC_unit import afcUnit
+from klippy.gcode import CommandError
+
+from .ace2k_link import OFFLINE
+from .AFC_ACE2K_calibrate import Calibration
+from .AFC_ACE2K_dryer import DryerRow
+from .AFC_ACE2K_follow import FollowCheck
+from .AFC_ACE2K_head import Head
+from .AFC_ACE2K_insert import Inserts
+from .AFC_ACE2K_moves import (
     BY_HAND,
     MoveFailed,
     Moves,
     at_switch,
     slot_of,
 )
-from extras.AFC_ACE2K_settings import Settings
-from extras.AFC_lane import AFCLaneState
-from extras.AFC_unit import afcUnit
-
-from klippy.gcode import CommandError
+from .AFC_ACE2K_settings import Settings
 
 if TYPE_CHECKING:
     from extras.AFC_extruder import AFCExtruder
     from extras.AFC_lane import AFCLane
     from extras.AFC_utils import AFCGcmd
-
     from klippy.configfile import ConfigWrapper
     from klippy.gcode import GCodeCommand
 

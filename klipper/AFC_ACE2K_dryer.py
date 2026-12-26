@@ -6,14 +6,14 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from extras.ace2k_dryer import ACTIVE, REFUSAL_TEXT, REPORT_S, DryerRefused
-from extras.ace2k_link import OFFLINE
+from .ace2k_dryer import ACTIVE, REFUSAL_TEXT, REPORT_S, DryerRefused
+from .ace2k_link import OFFLINE
 
 if TYPE_CHECKING:
-    from extras.AFC_ACE2K import afcACE2K
-
     from klippy.configfile import ConfigWrapper
     from klippy.gcode import GCodeCommand
+
+    from .AFC_ACE2K import afcACE2K
 
 
 # Kalico needs up to 5 s to notice that a link is dead. Until then ace2k still

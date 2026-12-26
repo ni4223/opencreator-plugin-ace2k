@@ -6,21 +6,21 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Callable, Iterator
 
-from extras.ace2k_link import OFFLINE, FeedRefused, UnitOffline
-from extras.AFC_ACE2K_settings import (
+from klippy.gcode import CommandError
+
+from .ace2k_link import OFFLINE, FeedRefused, UnitOffline
+from .AFC_ACE2K_settings import (
     TIP_BACK_MM,
     TIP_PULL,
     TIP_PURGE_MM,
     Settings,
 )
 
-from klippy.gcode import CommandError
-
 if TYPE_CHECKING:
-    from extras.AFC_ACE2K_head import Head
     from extras.AFC_lane import AFCLane
-
     from klippy.reactor import Reactor
+
+    from .AFC_ACE2K_head import Head
 
 STOP_WAIT_S = 5.0
 FOLLOW_WAIT_S = 3.0  # the ACE reports once a second

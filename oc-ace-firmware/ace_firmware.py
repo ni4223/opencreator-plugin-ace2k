@@ -7,7 +7,6 @@ answer. So the config fits the ACE however a run ends.
 """
 
 import argparse
-import hashlib
 import os
 import shutil
 import sys
@@ -16,6 +15,7 @@ from dataclasses import dataclass
 
 import background
 import flasher
+import release
 from config import Config, ConfigError
 from printer import Ace, Printer, PrinterError
 from settings import ACE2K, ORIGINAL, RECOVERY, Firmware, Settings
@@ -27,6 +27,10 @@ AGAIN = "run the same command again"
 OFF_AND_ON = "the ACE off and on (if it's hot, let it cool first)"
 TOO_LATE = "Klipper found the ACE too late to use its lanes."
 RESTART = "type RESTART in Fluidd's console, wait a minute, then"
+OVERRIDDEN = (
+    "\nNOTE: these macros of yours won't count, because Klipper reads the ACE's own after them:"
+    "\n{}\nTo keep yours, copy it to the end of ace/ace2k.cfg."
+)
 RESTORE = "ACEK_RESTORE_STOCK"  # sends ace2k to its loader through Klipper, not over our own route
 
 
@@ -118,8 +122,13 @@ def _check_idle(printer):
 
 
 def _check_files(s, target):
+    try:
+        # Usually all of it is there. Not after an install without internet, or when an update
+        # through Fluidd wants a newer version: that doesn't run our update script
+        release.fetch(s, target)
+    except release.ReleaseError as e:
+        raise Refused(str(e)) from e
     _check_sum(s.flasher, s.flasher_sha256)
-    _check_sum(s.baud_fix, s.baud_fix_sha256)
     try:
         flasher.load(s.flasher)
     except ImportError as e:
@@ -139,7 +148,7 @@ def _check_files(s, target):
 def _check_sum(file, sha256):
     if not file.is_file():
         raise Refused(f"A file is missing: {file}")
-    if hashlib.sha256(file.read_bytes()).hexdigest() != sha256:
+    if release.sha256(file.read_bytes()) != sha256:
         raise Refused(f"This file is damaged, or another version: {file}\nCopy it again.")
 
 
@@ -336,7 +345,9 @@ def main(argv=None, s=None, printer=None, ask=input):
         prog=COMMAND, description="Change the firmware of an Anycubic ACE 2 Pro."
     )
     parser.add_argument("firmware", choices=(ACE2K, ORIGINAL), help="what the ACE gets")
-    parser.add_argument("--dry-run", action="store_true", help="check and show, change nothing")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="check and show. It only downloads what is missing"
+    )
     args = parser.parse_args(argv)
     s = s or Settings()
     logs = s.work / "logs"
@@ -349,6 +360,9 @@ def main(argv=None, s=None, printer=None, ask=input):
         print("The command is running already. This is what it does:\n")
         return follow(log)
     try:
+        # An update can replace the plugin while the question is open. The flash runs this copy
+        shutil.rmtree(s.program, ignore_errors=True)
+        shutil.copytree(s.here, s.program, ignore=shutil.ignore_patterns("__pycache__"))
         log = logs / time.strftime("%Y%m%d-%H%M%S-run.log")
         status = begin(s, printer or Printer(s), args.firmware, args.dry_run, ask, log, in_use)
     finally:
@@ -368,6 +382,8 @@ def begin(s, printer, target, dry_run, ask, log, in_use):
         print(f"{e}\n\nNothing was changed.")
         return 1
     print(plan(s, look, target))
+    if target == ACE2K and (lost := config.overridden()):  # check() has found all these files
+        print(OVERRIDDEN.format("\n".join(f"  {found}" for found in lost)))
     if dry_run:
         print("\nThis was a dry run: nothing was changed.")
         return 0
@@ -377,6 +393,9 @@ def begin(s, printer, target, dry_run, ask, log, in_use):
         answer = ""
     if answer.strip().lower() != "yes":
         print("\nNot started. Nothing was changed.")
+        return 1
+    if not s.here.is_dir():
+        print("\nThe plugin was removed meanwhile. Nothing was changed.")
         return 1
 
     def job(log_lock):

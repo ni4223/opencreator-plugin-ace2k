@@ -7,13 +7,14 @@ from __future__ import annotations
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Callable
 
-from extras.AFC_ACE2K_moves import MoveFailed
-from extras.AFC_tag_spoolman import TagSpoolman
+from .AFC_ACE2K_moves import MoveFailed
+from .AFC_tag_spoolman import TagSpoolman
 
 if TYPE_CHECKING:
-    from extras.AFC_ACE2K import afcACE2K
     from extras.AFC_lane import AFCLane
     from extras.AFC_utils import AFCGcmd
+
+    from .AFC_ACE2K import afcACE2K
 
 HELD = (
     "the ACE holds the filament, and pulls it in when the slot beside it is "

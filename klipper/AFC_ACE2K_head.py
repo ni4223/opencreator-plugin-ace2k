@@ -7,8 +7,9 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Iterator
 
 from extras.AFC import _material_temp
-from extras.AFC_ACE2K_moves import MoveFailed
-from extras.AFC_ACE2K_settings import TIP_COOL_S, TIP_FORM, Settings
+
+from .AFC_ACE2K_moves import MoveFailed
+from .AFC_ACE2K_settings import TIP_COOL_S, TIP_FORM, Settings
 
 if TYPE_CHECKING:
     from extras.AFC import afc

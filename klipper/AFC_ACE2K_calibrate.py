@@ -6,17 +6,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from extras.AFC_ACE2K_head import Head
-from extras.AFC_ACE2K_moves import MoveFailed
 from extras.AFC_respond import AFCprompt
-
 from klippy.gcode import CommandError
 
-if TYPE_CHECKING:
-    from extras.AFC_ACE2K import afcACE2K
-    from extras.AFC_lane import AFCLane
+from .AFC_ACE2K_head import Head
+from .AFC_ACE2K_moves import MoveFailed
 
+if TYPE_CHECKING:
+    from extras.AFC_lane import AFCLane
     from klippy.gcode import GCodeCommand
+
+    from .AFC_ACE2K import afcACE2K
 
 HELP = (
     "Correct how much filament a lane feeds, about 5 minutes. LANE: its slot, "

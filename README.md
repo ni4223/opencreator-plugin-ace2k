@@ -50,9 +50,11 @@ Compared with AFC's own ACE driver and the original firmware.
 ## You need
 
 - A Creator 5 with OpenCreator, with Klipper running on the printer itself. Not a tunneled setup.
-- OpenCreator updated after 25 December 2026. It must have
+- An up-to-date OpenCreator. It must have
   [opencreator-fs#65](https://github.com/FlashForge-C5-Modding-Group/opencreator-fs/pull/65) and
-  [kalico#32](https://github.com/FlashForge-C5-Modding-Group/kalico/pull/32). Install checks both.
+  [kalico#32](https://github.com/FlashForge-C5-Modding-Group/kalico/pull/32). The install checks both.
+  It also needs [opencreator-fs#67](https://github.com/FlashForge-C5-Modding-Group/opencreator-fs/pull/67),
+  merged on 25 December 2026. Without it the install says `module names are lowercase letters`.
 - **One** ACE 2 Pro on the printer's USB port, working. Slot 1 feeds T0, slot 2 T1, slot 3 T2 and
   slot 4 T3. Several slots into one head don't work.
 - The original firmware file. You need it to go back, and the flash refuses to start without it. It
@@ -63,83 +65,94 @@ Compared with AFC's own ACE driver and the original firmware.
 
 Below, replace `PRINTER_IP` with your printer's address.
 
-## 1. Pause automatic updates
+## 1. Install
 
-An OpenCreator update can replace these files or no longer fit them. So pause updates for as long as
-you test:
+This doesn't flash the ACE yet, and your printer works as before.
 
-1. In Fluidd, install any OpenCreator update that is waiting. Restart Klipper.
-2. Open `updates.conf`.
-3. Change the last line to `mode: off`.
-4. Save, and wait 2 minutes.
-
-## 2. Install
-
-This copies files. It doesn't flash the ACE yet.
-
-1. On your computer, [download the ZIP](https://github.com/ni4223/creator5-ace2k/archive/refs/heads/main.zip) and unpack it.
-2. In a terminal, go to the folder that holds the unpacked folder. Copy it to the printer:
+1. Log in: `ssh opencreator@PRINTER_IP`
+2. Install. Klipper restarts at the end:
 
    ```sh
-   scp -r creator5-ace2k-main opencreator@PRINTER_IP:/usr/data/creator5-ace2k
+   oc-plugin install https://github.com/ni4223/opencreator-plugin-ace2k.git
    ```
 
-3. Log in: `ssh opencreator@PRINTER_IP`
-4. Look at what it would do. This changes nothing:
+It says `Installed`, or `not installed` and why. After `not installed`, nothing was changed.
+
+**It can't download ace2k's files.** The plugin is installed all the same. The flash tries again. If
+that fails too:
+
+1. On your computer, download
+   [ace2k_flash.pyz](https://github.com/tobecwb/ace2k/releases/download/v0.17.1/ace2k_flash.pyz) and
+   [ace2k-0.17.1.bin](https://github.com/tobecwb/ace2k/releases/download/v0.17.1/ace2k-0.17.1.bin).
+   To go back to the original firmware you only need the first.
+2. Go to the folder that holds them, and copy them to the printer:
 
    ```sh
-   sh /usr/data/creator5-ace2k/setup.sh install --dry-run
+   scp ace2k_flash.pyz ace2k-0.17.1.bin opencreator@PRINTER_IP:/usr/data/opencreator/plugins/.data/ace2k/
    ```
 
-5. Install:
+**OpenCreator is too old.** It says so, or it says `module names are lowercase letters`:
 
-   ```sh
-   sh /usr/data/creator5-ace2k/setup.sh install
-   ```
-
-The last lines start with `DONE.` or `STOPPED.` After `STOPPED.` nothing was changed, unless it lists
-files that could not be put back. The line says why it stopped. It's safe to run it again.
-
-**If it can't download ace2k's files:** download
-[ace2k_flash.pyz](https://github.com/tobecwb/ace2k/releases/download/v0.17.1/ace2k_flash.pyz) and
-[ace2k-0.17.1.bin](https://github.com/tobecwb/ace2k/releases/download/v0.17.1/ace2k-0.17.1.bin) on
-your computer, copy both into `/usr/data/creator5-ace2k`, and install again.
-
-**OpenCreator or Kalico is too old:**
-
-1. In `updates.conf`, set `mode: manual`. Save, and wait 2 minutes.
-2. In Fluidd, update OpenCreator if there is an update.
-3. Over SSH, type this. It makes the updater look for a newer Kalico again:
+1. In Fluidd, update OpenCreator, and restart Klipper. Then install again.
+2. If it names `mcu.py`, Kalico is still the old one. Over SSH, type this. It makes the updater look
+   for a newer Kalico again:
 
    ```sh
    rm -f /usr/data/opencreator/klipper/config/.opencreator-updater/kalico-synced
    ```
 
-4. Turn all heaters off. In Fluidd's console, type `OC_UPDATE`, and wait until it says it's done.
-5. Restart Klipper: `sh /usr/data/opencreator/startup/commands/restart-klipper.sh`
-6. Set `mode: off` again, and install.
+3. Turn all heaters off. In Fluidd's console, type `OC_UPDATE`, and wait until it says it's done.
+4. Install again.
 
-If it still says that OpenCreator is too old, look for a file ending in `.conflict` beside the one it
-names: you changed the same lines as the update. Put the update's lines into your file.
+If it still says so, look for a file ending in `.conflict` beside the one it names: you changed the
+same lines as the update. Put the update's lines into your file.
 
-### What it changes
+**The power was cut during the install, or a file of the plugin is missing.** Installing again says
+`already installed`. So remove it first. Your `ace/ace2k.cfg` stays if you changed it:
+
+```sh
+oc-plugin remove ace2k
+oc-plugin install https://github.com/ni4223/opencreator-plugin-ace2k.git
+```
+
+### What it adds
 
 | Where | What |
 |---|---|
-| Klipper's `extras` folder | Adds 42 modules, for ace2k and for AFC |
-| `ace/ace2k.cfg` | Added. If you changed it, yours stays |
-| `printer.filament.cfg` | A few lines: a runout doesn't offer a head whose new spool isn't loaded yet |
-| `/usr/data/oc-ace-firmware` | Added: the flash command, `oc-ace-firmware` |
-| `/usr/data/creator5-ace2k-backup` | The original of every file it replaced |
+| `/usr/data/opencreator/plugins/ace2k` | The plugin. Klipper gets 6 links to it |
+| `/usr/data/opencreator/plugins/.data/ace2k` | ace2k's flasher and firmware |
+| `ace/ace2k.cfg` | Your ACE settings. If the file is there already, it stays |
+| `ace/ace2k-on.cfg` | Only while the ACE has ace2k. The flash makes it, and it switches the settings on |
+| `/opt/bin/oc-ace-firmware` | A link to the flash command |
 
-## 3. Flash the ACE
+It changes none of OpenCreator's files. The flash switches OpenCreator's own ACE config off, which is
+one line in `printer.cfg`.
+
+**Your own settings and macros for the ACE** go into `ace/ace2k.cfg`. Klipper reads that file last. If
+you have your own `TOOL_LOAD` or `CHANGE_TOOL`, put it at the end of that file, else it doesn't count.
+
+### Files of an older install
+
+You used `setup.sh`, or copied the files by hand, before this was a plugin. The install then stops
+and says what is in the way.
+
+- **With `setup.sh`:** type `oc-ace-firmware original`, then
+  `sh /usr/data/creator5-ace2k/setup.sh uninstall`. Then install the plugin, and flash again.
+- **By hand:** delete the files it lists, if you put them there. Then install the plugin before you
+  restart Klipper. You don't have to flash again.
+
+Then set `updates.conf` back to the mode you had before, such as `mode: auto`. You can delete
+`/usr/data/creator5-ace2k`, `/usr/data/creator5-ace2k-backup` and `/usr/data/oc-ace-firmware`.
+
+## 2. Flash the ACE
 
 1. Unload every head that holds filament from the ACE.
 2. Eject all four lanes.
 3. Stop the dryer. If it was on, wait 10 minutes and leave the ACE switched on.
 4. In Fluidd, put `AFC_ACE2PRO.bin` into the folder `ace_firmware`, next to `printer.cfg`. Create the
    folder if it isn't there. "You need" above says where to get the file.
-5. Log in over SSH. Check first. This changes nothing:
+5. Log in over SSH. Check first. This changes nothing, it only downloads ace2k's files if they are
+   missing:
 
    ```sh
    oc-ace-firmware ace2k --dry-run
@@ -158,11 +171,12 @@ names: you changed the same lines as the update. Put the update's lines into you
    says after `Next:`.
 
 If the window closes, the work goes on. The same command shows it again. If the printer says
-`not found`, type `sh /usr/data/oc-ace-firmware/oc-ace-firmware` instead of `oc-ace-firmware`.
+`not found`, type
+`sh /usr/data/opencreator/plugins/ace2k/oc-ace-firmware/oc-ace-firmware` instead of `oc-ace-firmware`.
 
 The command also switches Klipper's config to ace2k.
 
-## 4. First test
+## 3. First test
 
 Use PLA or PETG. Stay at the printer, and be ready to press emergency stop.
 
@@ -230,8 +244,12 @@ These steps have not been tried from start to end yet.
 1. Pull the old piece of filament out of the head and its tube. About 130 mm is left. If you leave
    it in, the new filament can jam behind it.
 2. Put the new spool into the slot. Wait until the ACE stops feeding.
-3. In Fluidd's console, type `TOOL_LOAD LANE=lane1`, with your lane's number.
+3. In Fluidd's console, type `TOOL_LOAD LANE=lane1`, with your lane's number. Wait until it's done.
 4. Press **Load** in the box. The print goes on.
+
+**Don't press Load before step 3.** The new spool only waits at the printer's inlet. The box takes it
+for loaded, so the print would go on without filament. The same goes for **Switch to T2** and the
+like: press it only if you loaded that head yourself.
 
 **The print goes on without filament.** The printer can miss a runout that comes during a head
 change. We saw it once, in a two-colour print. It's a bug in AFC, not in ace2k, and not fixed yet. So
@@ -265,7 +283,7 @@ Fluidd can't put it in a group: type it in the console.
 
 | Works, on one printer | Not tested |
 |---|---|
-| Flash to ace2k and back | **This installer on a real printer.** Its tests ran on a computer. Our printer got the same files by hand |
+| The plugin installed over a hand-copied setup, then one PLA print that loaded its head from slot 1. Flash to ace2k and back, before it was a plugin | **Removing, disabling or updating the plugin, and flashing with it, on a real printer.** These ran only in tests on a computer |
 | Spool in, load, unload, eject | A new spool and Resume after a runout. The one runout we tried was missed, see "When a spool runs out" |
 | PLA in two colours, 65 of 68 layers, until the spool ran out | T0's load check. Its filament wheel often didn't turn, cause unknown |
 | PETG with one head, 24 minutes | Long or fast prints, and power lost in a print |
@@ -307,31 +325,53 @@ four lights on the ACE flash fast without a pause. Then do step 3 again.
 
 ## Uninstall
 
-Go back to the original firmware first. Uninstall refuses while the ACE has ace2k.
+1. Go back to the original firmware first, as above.
+2. Remove the plugin. Klipper restarts:
 
-1. ```sh
-   sh /usr/data/creator5-ace2k/setup.sh uninstall --dry-run
+   ```sh
+   oc-plugin remove ace2k
    ```
-2. ```sh
-   sh /usr/data/creator5-ace2k/setup.sh uninstall
-   ```
-3. Restart Klipper: `sh /usr/data/opencreator/startup/commands/restart-klipper.sh`
-4. In `updates.conf`, set the mode you had before, such as `mode: auto`.
 
-Every changed file is as it was. If you or an update changed one since, only our lines are taken
-out, or the file stays and is listed as `keep`. If you don't have the ACE any more, add `--ace-gone`.
+If your `ace/ace2k.cfg` isn't the same as the plugin's, it stays. So does
+`/usr/data/ace2k-flash`, with the backups and logs of the flash command. You can delete both.
 
-In `printer.cfg` the flash command leaves one switched-off line, `#[include ace/ace2k.cfg]`. It does
-nothing.
+**If you remove it while the ACE has ace2k,** the ACE is switched off in Klipper's config, and the
+printer works without it. To use the ACE again, install the plugin again. Then type
+`oc-ace-firmware ace2k` to go on, or `oc-ace-firmware original` to go back.
 
-These stay, and you can delete them: `/usr/data/creator5-ace2k`, `/usr/data/creator5-ace2k-backup`,
-and `/usr/data/ace2k-flash` with the backups and logs of the flash command.
+**`oc-plugin disable ace2k`** does the same for a while: the printer works without the ACE, and
+nothing tells you so. `oc-plugin enable ace2k` brings it back. Don't switch on OpenCreator's own ACE
+config in between. With both on, Klipper stops and says which one to switch off.
 
-## A newer version of this repository
+**Before you disable or remove it, unload every head and eject all four lanes.** AFC forgets the
+ACE's spools as soon as Klipper runs without the ACE. If a head was still loaded, a load refuses
+later, or the unload leaves filament in the tube. Then you have to pull it out by hand.
 
-Delete `/usr/data/creator5-ace2k` on the printer, copy the new folder there, and install again. Then
-restart Klipper. You don't have to flash the ACE again unless the notes say so.
+## Update
+
+In Fluidd, update **oc-plugin-ace2k**, or type `oc-plugin update ace2k`. OpenCreator's own updates
+can stay on, also one that replaces your `printer.cfg`. You don't have
+to flash the ACE again unless the notes say so.
+
+Your `ace/ace2k.cfg` is never changed by an update. New settings are in the plugin's own copy,
+`/usr/data/opencreator/plugins/ace2k/config/ace2k.cfg`.
 
 ## Licence
 
-GPL-3.0. What comes from where is in [NOTICE.md](NOTICE.md). Tests: `python3 tests/test_installer.py`
+GPL-3.0. What comes from where is in [NOTICE.md](NOTICE.md).
+
+## For developers
+
+`klipper/` has the driver and ace2k's modules, laid out as in ace2k's release. `sections/` has one
+small file for each config section, which Klipper loads and which leads to `klipper/`. The tests need
+pytest and pyserial, and a checkout of OpenCreator's Kalico and of opencreator-fs. Neither is changed:
+
+```sh
+git clone -b something https://github.com/FlashForge-C5-Modding-Group/kalico ../kalico
+git clone https://github.com/FlashForge-C5-Modding-Group/opencreator-fs ../opencreator-fs
+KALICO=../kalico OPENCREATOR_FS=../opencreator-fs python3 -m pytest tests
+```
+
+The tests with ace2k's real flasher are skipped, unless `ACE2K` is a checkout of
+[ace2k](https://github.com/tobecwb/ace2k) v0.17.1 and `ACE2K_FLASH` is the `ace2k_flash.pyz` of that
+release.
