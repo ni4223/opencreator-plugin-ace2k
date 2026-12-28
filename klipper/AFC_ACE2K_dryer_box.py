@@ -18,7 +18,8 @@ if TYPE_CHECKING:
 
     from .AFC_ACE2K import afcACE2K
 
-COMMAND = "_ACE_DRYER"  # ACE_DRYER is its macro: Fluidd lists only those
+COMMAND = "_ACE_DRYER"
+MACRO = "gcode_macro ACE_DRYER"  # Fluidd lists only macros
 SAVED_HUMIDITY = "ace_dryer_humidity"  # in Klipper's [save_variables]
 LOWEST, HIGHEST = 5, 95  # percent, that the ACE takes
 ALWAYS = 0  # instead of a humidity: every print dries
@@ -45,6 +46,22 @@ class DryerBox:
                     f"{HIGHEST}, so {self.mode.limit} is used"
                 )
         unit.gcode.register_command(COMMAND, self.cmd)
+        self._add_macro(config)
+
+    def _add_macro(self, config: ConfigWrapper) -> None:
+        """Not in ace2k.cfg: an update never changes that file. The user's own
+        ACE_DRYER stays. AFC adds its macros in the same way."""
+        names = [x.get_name() for x in config.get_prefix_sections("gcode_")]
+        if MACRO.lower() in map(str.lower, names):
+            return
+        options = {
+            "description": "Dry the spools in the ACE, now or while printing",
+            "gcode": f"\n{COMMAND} {{rawparams}}",
+        }
+        config.fileconfig.add_section(MACRO)
+        for option, value in options.items():
+            config.fileconfig.set(MACRO, option, value)
+        self.unit.printer.load_object(config, MACRO)
 
     def _valid(self, humidity: int) -> bool:
         return humidity == ALWAYS or LOWEST <= humidity <= HIGHEST

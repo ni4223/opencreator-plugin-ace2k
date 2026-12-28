@@ -7,8 +7,10 @@ The ACE reads the tag's UID, finds the spool in Spoolman, and feeds it to the pr
 To do that, the ACE needs a different firmware, called [ace2k](https://github.com/tobecwb/ace2k). This plugin
 puts it on the ACE and makes it work with OpenCreator.
 
-> **Early test version.** It has only run on one printer. Stay near the printer when you use it.
-> Changing the ACE's firmware may void its warranty. You can go back at any time.
+> **Use this at your own risk.** It puts new firmware on your ACE, controls its heater, and has only run on one
+> printer so far. Stay near it while it prints or dries. If something breaks, we're not responsible.
+>
+> Changing the firmware may void your warranty. You can go back to the original at any time.
 
 ## Do I need it?
 
@@ -21,6 +23,8 @@ No. OpenCreator already works with the ACE 2 Pro as it is. This is for you if yo
 - **Less yo-yo:** the filament goes in without the original's back and forth
 - **Clean filament tips:** it shapes and cools the tip before pulling it out, so it's less likely to get stuck
 - **Two spools at once:** put in two new spools, and it handles both by itself
+- **Drying from Fluidd:** dry your spools now, or automatically while you print. It picks a safe temperature for
+  the filament you have loaded. [How it works](docs/drying.md)
 - **A pause instead of a failed print** when the ACE's cable comes loose
 
 What you give up: only one ACE works, with one slot for each head.
@@ -82,7 +86,8 @@ Use PLA or PETG:
 - **Slot 1 feeds head T0**, slot 2 feeds T1, slot 3 feeds T2 and slot 4 feeds T3.
 - **Load each head before you print with it.** Filament in the slot isn't in the head yet.
 - **Take TPU out by hand.** It can't be unloaded automatically.
-- **Stay near while it dries.** Drying goes on even with the printer off. The ACE's own power switch stops it.
+- **Dry your spools** with the **ACE_DRYER** button. [How it works](docs/drying.md). Stay near while it dries. With
+  **Dry now** it goes on even with the printer off, and then only the ACE's own power switch stops it.
 
 ## More
 
@@ -90,6 +95,7 @@ Use PLA or PETG:
 |---|---|
 | Fix a problem | [Help](docs/help.md) |
 | Set up automatic spool detection | [NFC tags and Spoolman](docs/spool-tags.md) |
+| Dry my filament | [Drying](docs/drying.md) |
 | Know what to do when a spool runs out | [Help](docs/help.md#a-spool-ran-out) |
 | See everything it does, and what was tested | [Details](docs/details.md) |
 

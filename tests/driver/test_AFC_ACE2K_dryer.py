@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import logging
 import pathlib
-import re
 import tempfile
 import unittest
 
@@ -23,13 +22,7 @@ CAN_SOFTEN = "which can soften above"
 FAULTS = {name: number for number, name in FAULT_NAMES.items()}
 
 
-CONFIG_FILE = pathlib.Path(__file__).parents[2] / "config/ace2k.cfg"
-MACRO = re.search(
-    r"^\[gcode_macro ACE_DRYER\]\n(?:[^\[].*\n|\n)+",
-    CONFIG_FILE.read_text(),
-    re.MULTILINE,
-)[0]
-CONFIG = base.CONFIG + "".join(base.LANES) + "[respond]\n" + MACRO
+CONFIG = base.CONFIG + "".join(base.LANES) + "[respond]\n"
 SAVED = CONFIG + "[save_variables]\nfilename: {vars}.saved\n"
 
 
@@ -104,6 +97,20 @@ class DryerTest(base.Ace2kTest):
         """What the ACE really does."""
         dries = self.ace.dryer["target_c"] if self.ace.dries else None
         self.assertEqual((dries, bool(self.ace.bound)), (target, bound))
+
+    # The macro
+
+    def test_the_macro_is_there_without_a_line_in_the_config(self):
+        m = self.begin("PLA")
+        self.assertIn("gcode_macro ACE_DRYER", m.objects)
+
+    def test_your_own_macro_stays(self):
+        for name in ("ACE_DRYER", "ace_dryer"):
+            with self.subTest(name):
+                own = f"[gcode_macro {name}]\ngcode:\n  _ACE_DRYER HOURS=2\n"
+                self.begin("PLA", config=SAVED + own)
+                self.dryer()
+                self.assertDries(45)
 
     # The boxes
 
