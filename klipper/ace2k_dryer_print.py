@@ -76,7 +76,7 @@ class PrintWatch:
         self.blocked = False  # its cycle ended by hand, link or fault, or retargeted: no start
         self.ours = False  # it started the running cycle, or adopted a bound one
         self.restart_due = False  # its cycle ran out its time: start again
-        self.refused_logged = False
+        self.refused: Exception | None = None  # why the unit refused a start of this print
         self.warned_no_stats = False
         self.orphan_seen = False
         self.stop_next = 0.0  # the time before which it does not try that stop again
@@ -163,7 +163,7 @@ class PrintWatch:
         self.blocked = False
         self.retarget_since = None
         self.restart_due = False
-        self.refused_logged = False
+        self.refused = None
         self.next_try = 0.0
         if frame["bound"]:
             self.ours = True  # a host restart in a print: the unit still runs its cycle
@@ -217,8 +217,8 @@ class PrintWatch:
             self.mode.start_bound(target, minutes)
         except (DryerRefused, RuntimeError) as e:
             self.next_try = eventtime + self._hold_s()
-            if not self.refused_logged:
-                self.refused_logged = True
+            if self.refused is None:
+                self.refused = e
                 logging.warning("%s print cycle not started: %s", self.mode.unit.head("dryer"), e)
             return
         self.ours = True

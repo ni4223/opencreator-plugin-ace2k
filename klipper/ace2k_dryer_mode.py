@@ -56,6 +56,7 @@ try:
         MINUTES_MAX,
         MODE_CODES,
         MODE_NAMES,
+        TARGET_MAX_C,
         DryerRefused,
         check_cycle,
     )
@@ -75,6 +76,7 @@ except ImportError:  # the host tests import by bare name, with klippy/extras on
         MINUTES_MAX,
         MODE_CODES,
         MODE_NAMES,
+        TARGET_MAX_C,
         DryerRefused,
         check_cycle,
     )
@@ -249,6 +251,7 @@ class Ace2kDryerMode:
         # The last report of the unit, None until the first one after a connect.
         self.state: Params | None = None
         self.source: Callable[[int], str | None] | None = None  # set_material_source
+        self.max_temp = TARGET_MAX_C  # °C, for another host module to lower
         # format -> its query, built at connect when the image has the modes
         self.requests: dict[str, QueryCommand] = {}
         # The reactor time from which a report brings the unit in line again.
@@ -422,13 +425,16 @@ class Ace2kDryerMode:
         return name if isinstance(name, str) else None
 
     def profile_temp(self) -> int:
-        """Return the profile's °C: the lowest temperature of the lanes that hold a strand."""
+        """Return the profile's °C: the lowest temperature of the lanes that hold a strand.
+
+        Never above ``max_temp``."""
         temps = [
             family_temp(self.material(i))
             for i, lane in enumerate(self.unit.lanes)
             if lane["insert"]
         ]
-        return min(temps) if temps else DEFAULT_PROFILE[0]
+        temp = min(temps) if temps else DEFAULT_PROFILE[0]
+        return min(temp, self.max_temp)
 
     def profile(self) -> tuple[int, int]:
         """Return (°C, minutes): profile_temp, and the bench minutes or PROFILE_MINUTES."""

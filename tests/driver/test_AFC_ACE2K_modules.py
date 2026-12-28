@@ -14,7 +14,12 @@ import unittest
 from typing import Any
 
 import test_AFC_ACE2K as base  # first: it finds and prepares Kalico
-from klippy.plugins.ace2k_driver.ace2k_dryer import STATE_NAMES
+from klippy.plugins.ace2k_driver.ace2k_dryer import (
+    EVENT_NAMES,
+    FAULT_NAMES,
+    STATE_NAMES,
+)
+from klippy.plugins.ace2k_driver.ace2k_dryer import REFUSAL_NAMES as DRYER_REFUSAL_NAMES
 from klippy.plugins.ace2k_driver.ace2k_encoder_cal import EncoderCalibration
 from klippy.plugins.ace2k_driver.ace2k_feed_motion import CMD_MODES
 from klippy.plugins.ace2k_driver.ace2k_feed_proto import KIND_NAMES, MODE_NAMES, REFUSAL_NAMES
@@ -28,6 +33,11 @@ KINDS = {name: number for number, name in KIND_NAMES.items()}
 REFUSALS = {name: number for number, name in REFUSAL_NAMES.items()}
 COMMANDS = {number: name for name, number in CMD_MODES.items()}
 DRYER_STATES = {name: number for number, name in STATE_NAMES.items()}
+DRYER_EVENTS = {name: number for number, name in EVENT_NAMES.items()}
+DRYER_REFUSALS = {name: number for number, name in DRYER_REFUSAL_NAMES.items()}
+PRINT_MODE = 2
+COOLDOWN_S = 60.0
+LINK_S = 300.0  # so long without the printer, and a bound cycle ends
 
 # What the unit's firmware says about itself, for v0.17.1
 CONSTANTS = {
@@ -75,9 +85,6 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "ace2k_dryer_log_query": dict.fromkeys(("index", *"abcdef"), 0),
     "ace2k_dryer_gain_query": {"gain": 0, "source": 0},
     "ace2k_dryer_total_query": {"total_min": 0},
-    "ace2k_dryer_auto_mode": {"op": 0, "accepted": 1, "reason": 0},
-    "ace2k_dryer_auto_limits": {"op": 1, "accepted": 1, "reason": 0},
-    "ace2k_dryer_auto_profile": {"op": 2, "accepted": 1, "reason": 0},
     "ace2k_dryer_auto_timing": {"op": 3, "accepted": 1, "reason": 0},
     "get_config": dict(is_config=1, crc=7, is_shutdown=0, move_count=100),
 }
@@ -111,6 +118,9 @@ class Command:
         if self.query:
             mcu.reactor.pause(mcu.reactor.monotonic() + 0.01)
             mcu.check_link()
+        for value in data:  # Kalico can send nothing else
+            if not isinstance(value, (int, bytes, bytearray)):
+                raise TypeError(f"{self.name}: {value!r}")
         mcu.sent.append(self.name)
         answer = getattr(mcu, f"on_{self.name}", None)
         return answer(*data) if answer else ANSWERS.get(self.name)
@@ -137,6 +147,14 @@ class AceMcu:
         self.fake_lanes = self.lanes = self.unit.fake_lanes
         self.unit.tag_read = self._tag_read
         self.tag_data: bytes | None = None  # of the tags, from page 4
+        self.humidity = 20.0
+        # What the ACE keeps without power
+        self.auto = dict(mode=0, limit=40, max=4, profile_c=45, profile_min=360)
+        self.cold = 1  # the box: only then its humidity counts
+        self.above_s = 0
+        # How the ACE answers the next request with this name: with the name of a
+        # refusal, or "lost" (it did it, the answer gets lost) or "unheard"
+        self.dryer_answers: dict[str, str] = {}
         self.boot()
         printer.register_event_handler("klippy:connect", self._connect)
         self.reactor.register_timer(self._report_lanes, self.reactor.NOW)
@@ -151,7 +169,12 @@ class AceMcu:
                 lane.run.ended = True
             lane.run, lane.mode, lane.error = None, "idle", None
             lane.last_event, lane.encoder_mm = None, 0.0
-        self.dryer = {"state": 0, "target_c": 0, "remaining_min": 0}
+        self._dryer_state("idle")
+        self.bound = 0
+        self.fault: int = 0
+        self.hot_until = 0.0  # after a fault
+        self.dryer_events: list[dict[str, int]] = []  # not acknowledged
+        self.dryer_seq = 0
 
     def report(self, name: str, **params: Any) -> None:
         if self.configured and not self.non_critical_disconnected:
@@ -187,18 +210,31 @@ class AceMcu:
         return eventtime + 1.0
 
     def _report_slow(self, eventtime: float) -> float:
-        rest = ("drive_dc", "duty", "fans", "flaps", "fault", "notices")
+        events = self.dryer_events
         self.report(
             "ace2k_dryer_state",
             **self.dryer,
-            **dict.fromkeys((*rest, "lost", "oldest"), 0),
+            fault=self.fault,
+            oldest=events[0]["seq"] if events else self.dryer_seq,
+            **dict.fromkeys(
+                ("drive_dc", "duty", "fans", "flaps", "notices", "lost"), 0
+            ),
         )
+        self.report(
+            "ace2k_dryer_auto_state",
+            **self.auto,
+            **dict(failures=0, flags=0, own=0, bound=self.bound),
+            **dict(cold=self.cold, above_s=self.above_s),
+            rh=round(self.humidity * 10),
+        )
+        for event in list(events):
+            self.report("ace2k_dryer_event", **event)
         self.report(
             "ace2k_env_state",
             ptc_left_mc=25000,
             ptc_right_mc=25000,
             chamber_mc=30000,
-            chamber_rh_pct10=200,
+            chamber_rh_pct10=round(self.humidity * 10),
             vdda_mv=3300,
             valid=15,
             **{"#sent_time": eventtime},
@@ -289,17 +325,137 @@ class AceMcu:
     def on_ace2k_rfid_lane_query(self, lane: int, *args: int) -> dict:
         return {"lane": lane, "state": 0, "uid": b""}
 
-    def on_ace2k_dryer_start(self, target: int, minutes: int) -> dict:
+    # The dryer, by the rules of dryer.c and dryer_auto.c
+
+    @property
+    def dries(self) -> bool:
+        return self.dryer["state"] == DRYER_STATES["heating"]
+
+    def _dryer_state(self, state: str, target: int = 0, minutes: int = 0):
         self.dryer = {
-            "state": DRYER_STATES["heating"],
+            "state": DRYER_STATES[state],
             "target_c": target,
-            "remaining_min": minutes - 1,
+            "remaining_min": max(0, minutes - 1),
         }
-        return {"op": 0, "accepted": 1, "reason": 0}
+
+    def dryer_event(self, kind: str, arg: int = 0) -> None:
+        event = {"kind": DRYER_EVENTS[kind], "arg": arg, "seq": self.dryer_seq}
+        self.dryer_seq = (self.dryer_seq + 1) % 256
+        self.dryer_events.append(event)
+        self.report("ace2k_dryer_event", **event)
+
+    def _dryer_ends(self, kind: str) -> None:
+        self.bound = 0
+        self._dryer_state("cooldown")
+        self.reactor.register_callback(
+            self._dryer_cool, self.reactor.monotonic() + COOLDOWN_S
+        )
+        self.dryer_event(kind)
+
+    def _dryer_cool(self, eventtime: float) -> None:
+        if self.dryer["state"] == DRYER_STATES["cooldown"]:
+            self._dryer_state("idle")
+
+    def dryer_faults(self, fault: int) -> None:
+        self.bound, self.fault = 0, fault
+        self.hot_until = self.reactor.monotonic() + COOLDOWN_S
+        self._dryer_state("fault")
+        self.dryer_event("fault", fault)
+
+    def _dryer_request(self, op: int, name: str, refusal: str | None, do):
+        answer = self.dryer_answers.pop(name, None)
+        if answer not in (None, "lost", "unheard"):
+            refusal = answer
+        if not refusal and answer != "unheard":
+            do()
+        if answer in ("lost", "unheard"):
+            raise self.printer.command_error("Unable to obtain response")
+        reason = DRYER_REFUSALS[refusal] if refusal else 0
+        return {"op": op, "accepted": int(not refusal), "reason": reason}
+
+    def _cannot_start(self) -> str | None:
+        states = {DRYER_STATES["fault"]: "faulted", 0: None}
+        return states.get(self.dryer["state"], "busy")
+
+    def on_ace2k_dryer_start(self, target: int, minutes: int) -> dict:
+        def start() -> None:  # or, over any cycle, a new target and time
+            self.bound = 0
+            self._dryer_state("heating", target, minutes)
+
+        refusal = None if self.dries else self._cannot_start()
+        return self._dryer_request(0, "start", refusal, start)
+
+    def on_ace2k_dryer_start_bound(self, target: int, minutes: int) -> dict:
+        def start() -> None:
+            self.bound = 1
+            self._dryer_state("heating", target, minutes)
+
+        refusal = self._cannot_start()
+        if self.auto["mode"] != PRINT_MODE:
+            refusal = "busy"
+        return self._dryer_request(3, "start_bound", refusal, start)
 
     def on_ace2k_dryer_stop(self) -> dict:
-        self.dryer = {"state": 0, "target_c": 0, "remaining_min": 0}
-        return {"op": 1, "accepted": 1, "reason": 0}
+        faulted = self.dryer["state"] == DRYER_STATES["fault"]
+        return self._dryer_request(
+            1,
+            "stop",
+            "faulted" if faulted else None,
+            lambda: self.dries and self._dryer_ends("stopped"),
+        )
+
+    def on_ace2k_dryer_clear(self) -> dict:
+        def clear() -> None:
+            if self.dryer["state"] == DRYER_STATES["fault"]:
+                self.fault = 0
+                self._dryer_state("idle")
+                self.dryer_event("cleared")
+
+        refusal = None
+        if FAULT_NAMES.get(self.fault) == "cutout":
+            refusal = "cutout"  # only a power cycle clears that
+        elif self.fault and self.reactor.monotonic() < self.hot_until:
+            refusal = "not_cool"
+        return self._dryer_request(2, "clear", refusal, clear)
+
+    def on_ace2k_dryer_stop_bound(self) -> dict:
+        return self._dryer_request(
+            4,
+            "stop_bound",
+            None,
+            lambda: self.bound and self._dryer_ends("stopped"),
+        )
+
+    def on_ace2k_dryer_event_ack(self, seq: int) -> None:
+        while self.dryer_events and self.dryer_events[0]["seq"] != seq:
+            if not any(event["seq"] == seq for event in self.dryer_events):
+                return
+            self.dryer_events.pop(0)
+        del self.dryer_events[:1]
+
+    def on_ace2k_dryer_auto_mode(self, mode: int) -> dict:
+        def choose() -> None:
+            if mode != self.auto["mode"] and self.bound:
+                self._dryer_ends("stopped")
+            self.auto["mode"] = mode
+
+        return self._dryer_request(0, "mode", None, choose)
+
+    def on_ace2k_dryer_auto_limits(self, limit: int, most: int) -> dict:
+        if not (5 <= limit <= 95 and 1 <= most <= 20):
+            return {"op": 1, "accepted": 0, "reason": 1}
+        return self._dryer_request(
+            1, "limits", None, lambda: self.auto.update(limit=limit, max=most)
+        )
+
+    def on_ace2k_dryer_auto_profile(self, target: int, minutes: int) -> dict:
+        def take() -> None:
+            self.auto.update(profile_c=target, profile_min=minutes)
+            if self.bound:  # it lowers a running cycle, and never raises it
+                target_c = self.dryer["target_c"]
+                self.dryer["target_c"] = min(target, target_c)
+
+        return self._dryer_request(2, "profile", None, take)
 
     # The cable
 
@@ -317,6 +473,14 @@ class AceMcu:
         self.reactor.register_callback(
             self._lose, self.reactor.monotonic() + silence_s
         )
+        self.reactor.register_callback(
+            self._link_rule, self.reactor.monotonic() + LINK_S
+        )
+
+    def _link_rule(self, eventtime: float) -> None:
+        if self.bound and not self.configured:
+            self._dryer_ends("stopped")
+            self.dryer_event("stopped_link")
 
     def _stop_all(self, eventtime: float) -> None:
         for lane in range(4):

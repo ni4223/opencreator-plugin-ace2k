@@ -50,6 +50,7 @@ from klippy import configfile, reactor  # noqa: E402
 from klippy.plugins.ace2k_driver import (  # noqa: E402
     ace2k,
     ace2k_dryer,
+    ace2k_dryer_mode,
     ace2k_feed,
     ace2k_feed_proto,
     ace2k_link,
@@ -673,6 +674,11 @@ class FakeTest(unittest.TestCase):
                 f"{feed} follow_paused set_lane_extruder",
             ),
             (fake_ace2k.FakeDryer, ace2k_dryer.Ace2kDryer, "start stop status"),
+            (
+                fake_ace2k.FakeDryerMode,
+                ace2k_dryer_mode.Ace2kDryerMode,
+                "set_material_source status",
+            ),
             (fake_ace2k.FakeLink, ace2k_link.Link, "check"),
         ):
             for name in names.split():
@@ -696,7 +702,7 @@ class FakeTest(unittest.TestCase):
         self.assertLessEqual({"idle", "starting", "heating"}, states)
 
     def test_status_fields_match(self):
-        modules = (ace2k, ace2k_feed, ace2k_dryer)
+        modules = (ace2k, ace2k_feed, ace2k_dryer, ace2k_dryer_mode)
         source = "".join(inspect.getsource(module) for module in modules)
         fake = FakeAce2k(mock.MagicMock())
         status = fake.get_status(0.0)
@@ -1680,7 +1686,7 @@ class DryerTest(Ace2kTest):
         self.dry(10, error="15 to 65")
         for target in (50, 0):
             m.ace.dryer.refuse(5)
-            self.dry(target, error="mains is absent")
+            self.dry(target, error="no proper mains power")
             self.assertTarget(0)
         self.dry(55)  # the limit itself is allowed
         self.dry(0)

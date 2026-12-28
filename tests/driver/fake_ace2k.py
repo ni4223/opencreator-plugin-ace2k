@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
 from typing import Any, Callable
 
 from klippy.plugins.ace2k_driver.ace2k_dryer import REPORT_S, DryerRefused
@@ -448,7 +449,7 @@ class FakeFeed:
 
 
 class FakeDryer:
-    NOT_KNOWN = dict.fromkeys(("state", "target", "remaining"))
+    NOT_KNOWN = dict.fromkeys(("state", "target", "remaining", "fault"))
 
     def __init__(self, unit: FakeAce2k) -> None:
         self.unit = unit
@@ -497,7 +498,32 @@ class FakeDryer:
             state = "cooldown"
         else:
             return dict(self.NOT_KNOWN, state="idle")
-        return {"state": state, "target": self.target, "remaining": minutes}
+        return {
+            "state": state,
+            "target": self.target,
+            "remaining": minutes,
+            "fault": None,
+        }
+
+
+class FakeDryerMode:
+    """Always "manual". The print mode is tested on the real module."""
+
+    def __init__(self) -> None:
+        self.limit = 40
+        self.max_temp = 65
+        self.print_watch = SimpleNamespace(
+            in_print=False, ours=False, blocked=False, refused=None
+        )
+        self.source: Callable[[int], str | None] | None = None
+
+    def set_material_source(
+        self, fn: Callable[[int], str | None] | None
+    ) -> None:
+        self.source = fn
+
+    def status(self) -> dict[str, Any]:
+        return {"mode": "manual", "bound": False}
 
 
 class FakeAce2k:
@@ -513,6 +539,7 @@ class FakeAce2k:
         self.link = FakeLink(self)
         self.feed = FakeFeed(self)
         self.dryer = FakeDryer(self)
+        self.dryer_mode = FakeDryerMode()
         self.stuck_readers: set[int] = set()
         self.tag_read: Callable[[int, str], None] = self._tag_read
         self.answer_s = 0.01
@@ -541,7 +568,7 @@ class FakeAce2k:
         online = self.link.online
         return {
             "lanes": [self._lane_status(lane) for lane in self.fake_lanes],
-            "dryer": self.dryer.status(),
+            "dryer": self.dryer.status() | self.dryer_mode.status(),
             "pulled_any": any(x.full for x in self.fake_lanes),
             **(self.env if online else self.NO_ENV),
         }

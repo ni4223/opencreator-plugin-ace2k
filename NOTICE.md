@@ -11,7 +11,7 @@ This repository as a whole is under the GNU GPL version 3, see [LICENSE](LICENSE
 
 **Changed in ace2k's modules, December 2026:** the ACE can be absent when Klipper starts, drop
 out, and come back. `ace2k_reconnect.py` and `oc-ace-firmware/ace2k_mips_baud.py` are new. Changed: `ace2k.py` and
-`ace2k_*.py` for `dryer`, `dryer_mode`, `encoder_cal`, `env`, `feed`, `feed_base`, `feed_connect`,
+`ace2k_*.py` for `dryer`, `dryer_mode`, `dryer_print`, `encoder_cal`, `env`, `feed`, `feed_base`, `feed_connect`,
 `feed_motion`, `feed_proto`, `feed_settings`, `ff`, `follow`, `health`, `klipper_types`, `link`,
 `rfid`, `rfid_attrib`, `rfid_kept` and `units`. The other files are as released.
 

@@ -19,7 +19,8 @@ from klippy.gcode import CommandError
 
 from .ace2k_link import OFFLINE
 from .AFC_ACE2K_calibrate import Calibration
-from .AFC_ACE2K_dryer import DryerRow
+from .AFC_ACE2K_dryer import Dryer
+from .AFC_ACE2K_dryer_box import DryerBox
 from .AFC_ACE2K_follow import FollowCheck
 from .AFC_ACE2K_head import Head
 from .AFC_ACE2K_insert import Inserts
@@ -82,7 +83,8 @@ class afcACE2K(afcUnit):
         self.moves = Moves(self.reactor, self.ace, self.settings)
         self.inserts = Inserts(self)
         self.calibration = Calibration(self)
-        self.dryer_row = DryerRow(self, config)
+        self.dryer = Dryer(self, config)
+        self.dryer_box = DryerBox(self, config)
         # Lanes whose slot was empty since they were loaded. The filament in
         # the head is not, or may not be, the filament in the slot. With AFC's
         # loaded_to_hub this says where the filament of a loaded lane is:
@@ -119,7 +121,7 @@ class afcACE2K(afcUnit):
 
     def handle_connect(self) -> None:
         heaters = self.printer.lookup_object("heaters")
-        heaters.available_sensors.append(self.dryer_row.object_name)
+        heaters.available_sensors.append(self.dryer.object_name)
         self._wait_for_usb()
         if self.ace.link.absent:
             self._go_absent()
@@ -287,7 +289,7 @@ class afcACE2K(afcUnit):
     def get_status(self, eventtime: float | None = None) -> dict[str, Any]:
         status = super().get_status(eventtime)
         status["ace_connected"] = self.ace.link.online and not self.absent
-        return status | self.dryer_row.read()
+        return status | self.dryer.read()
 
     def stop_feed_assist(self, lane: AFCLane) -> None:
         """AFC takes the lane out of the head by hand, only in its books."""
@@ -511,7 +513,7 @@ class afcACE2K(afcUnit):
         if event["unit"] != self.ace.name:
             return
         if not event["online"]:
-            self.dryer_row.link_lost()
+            self.dryer.link_lost()
         elif self.absent:
             self.logger.info(
                 f"{self.name}: the ACE is connected now. Restart Klipper to "
@@ -544,7 +546,7 @@ class afcACE2K(afcUnit):
     def _check(self, eventtime: float) -> float:
         if self.printer.is_shutdown():
             return self.reactor.NEVER
-        self.guarded(self.dryer_row.read)  # it must know before a link drops
+        self.guarded(self.dryer.read)  # it must know before a link drops
         if self.afc.prep_done:
             for lane in self.lanes.values():
                 self.guarded(self._check_slot, lane)
@@ -555,6 +557,7 @@ class afcACE2K(afcUnit):
                         "an unexpected error, see AFC.log",
                         "Look whether the filament moves",
                     )
+        self.guarded(self.dryer.check)  # it must know which spools are new
         return self.reactor.monotonic() + CHECK_S
 
     def guarded(self, job: Callable[..., Any], *args: Any) -> bool:
