@@ -449,7 +449,9 @@ class FakeFeed:
 
 
 class FakeDryer:
-    NOT_KNOWN = dict.fromkeys(("state", "target", "remaining", "fault"))
+    NOT_KNOWN = dict.fromkeys(
+        ("state", "target", "remaining", "fault", "fans")
+    )
 
     def __init__(self, unit: FakeAce2k) -> None:
         self.unit = unit
@@ -497,12 +499,14 @@ class FakeDryer:
         elif now < self.cool_at:
             state = "cooldown"
         else:
-            return dict(self.NOT_KNOWN, state="idle")
+            fans = {"left": False, "right": False}
+            return dict(self.NOT_KNOWN, state="idle", fans=fans)
         return {
             "state": state,
             "target": self.target,
             "remaining": minutes,
             "fault": None,
+            "fans": {"left": True, "right": True},
         }
 
 

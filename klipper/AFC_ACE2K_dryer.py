@@ -174,11 +174,14 @@ class Dryer:
     def get_status(self, eventtime: float | None = None) -> dict[str, Any]:
         now = self.read()
         target = now["dryer"]["target"]
+        fans = self.ace.get_status(0.0)["dryer"]["fans"] or {}
+        # The fans also run without a cycle, until the heater is cool
+        running = bool(target) or any(fans.values())
         return {
             "temperature": now["temperature"],
             "humidity": now["humidity"],
             "target": target,
-            "speed": None if target is None else float(target > 0),
+            "speed": None if target is None else float(running),
         }
 
     # How hot it may get

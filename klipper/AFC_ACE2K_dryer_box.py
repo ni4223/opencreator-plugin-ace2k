@@ -93,12 +93,12 @@ class DryerBox:
                 f"HUMIDITY goes from {LOWEST} to {HIGHEST}, or {ALWAYS} to "
                 "always dry during a print"
             )
+        safe = self.dryer.safe_temp()[0]
         temp = gcmd.get_int(
-            "TEMP",
-            self.dryer.safe_temp()[0],
-            minval=TARGET_MIN_C,
-            maxval=self.mode.max_temp,
+            "TEMP", safe, minval=TARGET_MIN_C, maxval=self.mode.max_temp
         )
+        if gcmd.get_int("SAFE", 0):  # a spool can go in while a box is open
+            temp = min(temp, safe)
         choose = gcmd.get("CHOOSE", None)
         if humidity is not None:
             self._set_humidity(humidity, gcmd)
@@ -109,12 +109,10 @@ class DryerBox:
             box.p_end()
         elif choose == "TEMP":
             self._choose_temp(box)
-        elif choose == "HOURS":
-            self._choose_hours(box, temp)
         elif choose == "HUMIDITY":
             self._choose_humidity(box)
         else:
-            self._overview(box)
+            self._overview(box, temp)
 
     def _set_humidity(self, humidity: int, gcmd: GCodeCommand) -> None:
         text = f"while printing, it dries from {humidity}% humidity"
@@ -130,14 +128,14 @@ class DryerBox:
         self.dryer.humidity_chosen()
         gcmd.respond_info(f"{self.unit.name}: {text}.")
 
-    def _overview(self, box: AFCprompt) -> None:
+    def _overview(self, box: AFCprompt, dry_at: int) -> None:
         now = self.dryer.read()
         target, minutes = now["dryer"].values()
         state = self.unit.ace.dryer.status()["state"]
-        temp, why = self.dryer.safe_temp()
+        temp = self.dryer.safe_temp()[0]
         rh = now["humidity"]
         on = self.dryer.while_printing
-        buttons = []
+        buttons, groups = [], []
         if target and self.dryer.cycle.of_print:
             text = f"Drying at {target} C until the print ends."
             if target < temp:
@@ -160,11 +158,21 @@ class DryerBox:
             text = self._why_not() if on else "Not drying."
             if state == "cooldown":
                 text = "Not drying: the heater is cooling down."
-            buttons.append(("Dry now", f"{COMMAND} CHOOSE=TEMP", "primary"))
-        text += (
-            "\nHumidity not known." if rh is None else f"\nHumidity {rh:.0f}%."
-        )
-        text += f" Highest safe temperature: {temp} C, because {why}."
+            groups.append(
+                [
+                    (
+                        f"{hours} hours",
+                        f"{COMMAND} HOURS={hours} TEMP={dry_at} SAFE=1",
+                        "primary",
+                    )
+                    for hours in (2, 4, 6)
+                ]
+            )
+            buttons.append(
+                ("Change temperature", f"{COMMAND} CHOOSE=TEMP", "secondary")
+            )
+        text += " " if text == "Not drying." else "\n"
+        text += "Humidity not known." if rh is None else f"Humidity {rh:.0f}%."
         text += "\nDry while printing: "
         if not on:
             text += "OFF."
@@ -172,6 +180,8 @@ class DryerBox:
             text += "ON, always."
         else:
             text += f"ON, from {self.mode.limit}% humidity."
+        if groups:
+            text += f"\nDry now at {dry_at} C:"
         buttons.append(
             (
                 "Don't dry while printing" if on else "Dry while printing",
@@ -179,7 +189,9 @@ class DryerBox:
                 "secondary",
             )
         )
-        box.create_custom_p("ACE dryer", text, buttons, footer_buttons=[CLOSE])
+        box.create_custom_p(
+            "ACE dryer", text, buttons, groups=groups, footer_buttons=[CLOSE]
+        )
 
     def _why_not(self) -> str:
         """Why it doesn't dry, with drying while printing turned on."""
@@ -218,28 +230,12 @@ class DryerBox:
         safe, why = self.dryer.safe_temp()
         temps = {*range(40, safe, 5), safe}
         choices = [
-            (f"{temp} C", f"{COMMAND} CHOOSE=HOURS TEMP={temp}", "primary")
+            (f"{temp} C", f"{COMMAND} TEMP={temp} SAFE=1", "primary")
             for temp in sorted(temps)[-4:]
         ]
         box.create_custom_p(
             "Dry at:",
             f"{safe} C is the highest that is safe, because {why}.",
-            groups=[choices],
-            footer_buttons=[BACK],
-        )
-
-    def _choose_hours(self, box: AFCprompt, temp: int) -> None:
-        choices = [
-            (
-                f"{hours} hours",
-                f"{COMMAND} HOURS={hours} TEMP={temp}",
-                "primary",
-            )
-            for hours in (2, 4, 6)
-        ]
-        box.create_custom_p(
-            f"Dry at {temp} C for:",
-            "Stay near the ACE. It keeps drying even if the printer is off.",
             groups=[choices],
             footer_buttons=[BACK],
         )
@@ -257,7 +253,7 @@ class DryerBox:
         box.create_custom_p(
             "Dry while printing from:",
             "A print then starts the dryer by itself at this humidity or "
-            f"above. {LIMIT_DEFAULT}% is normal. Stay near the ACE."
+            f"above. {LIMIT_DEFAULT}% is normal."
             + " Your choice lasts until Klipper restarts." * (not self.saves),
             [
                 (

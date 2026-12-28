@@ -1617,9 +1617,11 @@ class LinkTest(Ace2kTest):
 class DryerTest(Ace2kTest):
     """The dryer reports every five seconds."""
 
-    def assertTarget(self, target: int | None, minutes=None) -> None:
+    def assertTarget(
+        self, target: int | None, minutes=None, fans=False
+    ) -> None:
         self.assertEqual(self.row()["target"], target)
-        speed = None if target is None else float(target > 0)
+        speed = None if target is None else float(target > 0 or fans)
         self.assertEqual(self.row()["speed"], speed)
         dryer = self.unit.get_status()["dryer"]
         self.assertEqual(dryer["target"], target)
@@ -1660,9 +1662,11 @@ class DryerTest(Ace2kTest):
         self.assertSaid("even without USB")
         self.dry(0)
         for _ in range(10):
-            self.assertTarget(0)
+            self.assertTarget(0, fans=True)
             self.run_for(1.0)
         self.assertEqual(m.ace.dryer.reported["state"], "cooldown")
+        self.run_for(60.0)
+        self.assertTarget(0)
 
     def test_no_off_while_the_report_may_be_old(self):
         """5 s between reports, and up to 5 more until a dead link shows."""
@@ -1721,7 +1725,7 @@ class DryerTest(Ace2kTest):
         self.run_for(10.0)
         self.assertTarget(50)
         self.dry(0)
-        self.assertTarget(0)
+        self.assertTarget(0, fans=True)
 
     def test_link_lost_before_the_first_report(self):
         m = self.start()

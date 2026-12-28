@@ -151,6 +151,7 @@ class AceMcu:
         # What the ACE keeps without power
         self.auto = dict(mode=0, limit=40, max=4, profile_c=45, profile_min=360)
         self.cold = 1  # the box: only then its humidity counts
+        self.fans = 0  # bit 0 left, bit 1 right
         self.above_s = 0
         # How the ACE answers the next request with this name: with the name of a
         # refusal, or "lost" (it did it, the answer gets lost) or "unheard"
@@ -217,8 +218,9 @@ class AceMcu:
             fault=self.fault,
             oldest=events[0]["seq"] if events else self.dryer_seq,
             **dict.fromkeys(
-                ("drive_dc", "duty", "fans", "flaps", "notices", "lost"), 0
+                ("drive_dc", "duty", "flaps", "notices", "lost"), 0
             ),
+            fans=self.fans,
         )
         self.report(
             "ace2k_dryer_auto_state",
@@ -891,6 +893,20 @@ class ModulesTest(base.Ace2kTest):
         m.mcu.plug_in(switched_off=True)  # that ended the cycle
         self.run_for(10.0)
         self.assertEqual(self.row()["target"], 0)
+
+    def test_the_row_shows_the_fans_that_run_without_a_cycle(self):
+        m = self.start()
+        for fans, speed in ((3, 1.0), (1, 1.0), (0, 0.0)):
+            with self.subTest(fans=fans):
+                m.mcu.fans = fans
+                self.run_for(6.0)
+                self.assertEqual(self.row()["target"], 0)
+                self.assertEqual(self.row()["speed"], speed)
+        m.mcu.fans = 3
+        self.run_for(6.0)
+        m.mcu.unplug()
+        self.run_for(60.0)
+        self.assertIsNone(self.row()["speed"])  # not seen, so not known
 
     def test_cable_pulled_soon_after_the_start_of_drying(self):
         """The old "idle" stays in ace2k until Kalico notices the silence."""

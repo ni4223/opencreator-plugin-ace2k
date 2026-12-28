@@ -34,6 +34,7 @@ SAVED = CONFIG + "[save_variables]\nfilename: {vars}.saved\n"
 
 
 ALWAYS = "Always dry during a print"
+DRY_NOW = ("2 hours", "4 hours", "6 hours", "Change temperature")
 
 
 class DryerTest(base.Ace2kTest):
@@ -110,22 +111,20 @@ class DryerTest(base.Ace2kTest):
         self.begin("PETG", "PLA")
         self.dryer()
         self.assertText(
-            "ACE dryer\nNot drying.\n"
-            "Humidity 20%. Highest safe temperature: 45 C, because lane 2 "
-            "holds PLA.\n"
-            "Dry while printing: OFF.",
+            "ACE dryer\nNot drying. Humidity 20%.\n"
+            "Dry while printing: OFF.\n"
+            "Dry now at 45 C:",
         )
-        self.assertButtons("Dry now", "Dry while printing", "Close")
-        self.press("Dry now")
+        self.assertButtons(*DRY_NOW, "Dry while printing", "Close")
+        self.press("Change temperature")
         self.assertText(
             "Dry at:", "45 C is the highest that is safe, because lane 2 holds PLA."
         )
         self.assertButtons("40 C", "45 C", "Back")
-        self.press("45 C")
-        self.assertText("Dry at 45 C for:", "even if the printer is off")
-        self.assertButtons("2 hours", "4 hours", "6 hours", "Back")
+        self.press("40 C")
+        self.assertText("Dry now at 40 C")
+        self.assertButtons(*DRY_NOW, "Dry while printing", "Close")
         self.assertDries(None)
-        self.press("Back")
         self.press("Dry while printing")
         self.assertText("Dry while printing from:", "40% is normal.")
         self.assertButtons("15%", "20%", "30%", "40%", ALWAYS, "Back")
@@ -134,13 +133,11 @@ class DryerTest(base.Ace2kTest):
         self.press("Dry while printing")
         self.press("15%")
         self.assertText("Dry while printing: ON, from 15% humidity.")
-        self.assertButtons("Dry now", "Don't dry while printing", "Close")
+        self.assertButtons(*DRY_NOW, "Don't dry while printing", "Close")
         self.run_for(REPORTED)
         self.assertEqual((self.ace.auto["mode"], self.ace.auto["limit"]), (2, 15))
         self.press("Don't dry while printing")
         self.assertText("Dry while printing: OFF.")
-        self.press("Dry now")
-        self.press("45 C")
         self.press("4 hours")
         self.assertEqual(self.box(), ([], {}))  # it is closed
         self.assertSaid("drying at 45 C for 4 h")
@@ -154,14 +151,12 @@ class DryerTest(base.Ace2kTest):
         self.run_for(REPORTED + 5.0)
         self.dryer()
         self.assertText("cooling down")
-        self.press("Dry now")
-        self.press("45 C")
         self.press("2 hours", error="its heater is still cooling down")
         self.assertText("its heater is still cooling down")
         self.assertDries(None)
         self.run_for(60.0)
         self.dryer()
-        self.assertIn("Dry now", self.box()[1])
+        self.assertIn("2 hours", self.box()[1])
 
     def test_the_temperatures_to_choose_from(self):
         for material, config, temps in (
@@ -174,13 +169,31 @@ class DryerTest(base.Ace2kTest):
             with self.subTest(f"{material} {config}"):
                 self.begin(material, unit=config)
                 self.dryer()
-                self.press("Dry now")
+                self.assertText(f"Dry now at {temps[-1]} C")
+                self.press("Change temperature")
                 self.assertButtons(*(f"{temp} C" for temp in temps), "Back")
                 self.press(f"{temps[0]} C")
                 self.assertDries(None)
                 self.press("2 hours")
                 self.assertDries(temps[0])
                 self.assertSaid(f"drying at {temps[0]} C for 2 h")
+
+    def test_a_spool_that_goes_in_while_the_box_is_open(self):
+        for chosen in (None, "55 C"):
+            with self.subTest(chosen=chosen):
+                self.begin("PETG", None)
+                self.dryer()
+                if chosen:
+                    self.press("Change temperature")
+                    self.press(chosen)
+                button = self.box()[1]["4 hours"]
+                self.put_in(2, tag=None)
+                self.run_for(REPORTED)
+                self.material(2, "PLA")
+                self.m.console.clear()
+                self.do(button, 1.0)
+                self.assertDries(45)
+                self.assertSaid("drying at 45 C for 4 h")
 
     def test_a_temperature_in_the_console(self):
         self.begin("PLA")
@@ -216,7 +229,11 @@ class DryerTest(base.Ace2kTest):
             with self.subTest(materials):
                 self.begin(*materials)
                 self.dryer()
-                self.assertText(f"temperature: {temp} C, because {why}.")
+                self.assertText(f"Dry now at {temp} C:")
+                self.press("Change temperature")
+                self.assertText(
+                    f"{temp} C is the highest that is safe, because {why}."
+                )
                 self.dryer("HOURS=2")
                 self.assertDries(temp)
                 self.assertEqual(self.ace.auto["profile_c"], temp)
@@ -225,9 +242,10 @@ class DryerTest(base.Ace2kTest):
     def test_max_dryer_temperature_counts_too(self):
         """For both ways to dry."""
         self.begin("PETG", unit="max_dryer_temperature: 50")
-        self.dryer()
+        self.dryer("CHOOSE=TEMP")
         self.assertText(
-            "50 C, because ace2k.cfg sets this limit (max_dryer_temperature)."
+            "50 C is the highest that is safe, because ace2k.cfg sets this "
+            "limit (max_dryer_temperature)."
         )
         self.dryer("HOURS=2")
         self.assertDries(50)
@@ -337,8 +355,6 @@ class DryerTest(base.Ace2kTest):
         self.assertEqual(self.box(), ([], {}))
         self.run_for(REPORTED)
         self.dryer()
-        self.press("Dry now")
-        self.press("45 C")
         self.press("2 hours")
         self.assertDries(45)
 
@@ -623,7 +639,7 @@ class DryerTest(base.Ace2kTest):
     def test_why_it_does_not_dry_in_a_print(self):
         self.begin("PLA")
         self.dryer("WHILE_PRINTING=1")
-        self.assertText("ACE dryer\nNot drying.\n")
+        self.assertText("ACE dryer\nNot drying. Humidity 20%.\n")
         self.ace.cold = 0
         self.begin_print()
         for change, why in (
@@ -747,7 +763,6 @@ class DryerTest(base.Ace2kTest):
             "Drying at 60 C until the print ends.",
             "Lane 2 has a new spool. If its material isn't known within 2 "
             "minutes, it drops to 45 C.",
-            "45 C, because lane 2 holds an unknown material",
         )
         self.run_for(REPORTED)
         self.assertDries(45, bound=True)  # and it never stopped
@@ -765,7 +780,6 @@ class DryerTest(base.Ace2kTest):
         self.assertText(
             "Drying at 45 C until the print ends. It doesn't go up again in "
             "this print.",
-            "Highest safe temperature: 60 C, because lane 1 holds PETG.",
         )
         self.ace.lanes[1].spool_out()
         self.run_for(60.0)
