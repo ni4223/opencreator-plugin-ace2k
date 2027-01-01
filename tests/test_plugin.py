@@ -466,6 +466,8 @@ u.take_update(live.name, live, live.read_bytes(), base, template.read_bytes(), "
         self.assertEqual(self.printer_cfg.read_text(), before_remove)
         self.assertEqual(self.klipper_start(), STOCK)
         after = {k: v for k, v in self.files().items() if not k.startswith("usr")}
+        # The plugin manager's own dialogs, which it puts there at the first install
+        after.pop("klipper/klipper/klippy/plugins/oc_plugin_menu.py", None)
         self.assertEqual({k for k in after if after[k] != before.get(k)}, {
             "klipper/config/printer.cfg", "klipper/config/moonraker.conf"})  # fmt: skip
         self.assertEqual(after.keys(), before.keys())

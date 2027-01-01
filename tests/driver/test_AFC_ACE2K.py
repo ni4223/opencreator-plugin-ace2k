@@ -258,7 +258,8 @@ class Machine(klippy.printer.Printer):
             get_status=lambda e: {"speed": self.fan_speed}
         )
         self.objects["creator5_toolchanger"] = fake(
-            attached_tool_from_pins=lambda: self.mounted
+            attached_tool_from_pins=lambda: self.mounted,
+            tool_change_speed=lambda speed, limit=None: speed,
         )
         self.objects["print_stats"] = fake(
             get_status=lambda e: {"state": self.print_state, "filename": "x"}
