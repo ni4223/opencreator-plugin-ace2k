@@ -45,6 +45,11 @@ CHECK_S = 1.0
 FIRST_CONTACT_S = 5.0
 COLD_BOOT_S = 120.0  # USB may still be coming up this long after power on
 
+# Whether several heads can also be changed in a paused print. Not yet: after a
+# head change that fails there, Kalico's RESUME goes back too low, until it has
+# https://github.com/FlashForge-C5-Modding-Group/kalico/pull/38
+HEADS_IN_A_PAUSE = False
+
 # The ACE's gear holds the end of a spool until a follow has fed it out
 END_HELD = (
     "the spool ran out, and the ACE may still hold the end of its filament. "
@@ -94,6 +99,7 @@ class afcACE2K(afcUnit):
         #   no             yes        the ACE let go, the head prints the rest
         #   no             no         SET_LANE_LOADED, until the next check
         self.old_piece: set[str] = set()
+        self.failed_lane: str | None = None  # if the last job failed
         self.follow_check = FollowCheck(self)
         self._check_timer = None
         self._faults: set[tuple] = set()  # the jobs that fail now
@@ -101,6 +107,16 @@ class afcACE2K(afcUnit):
             "ACE_READ_TAG",
             self.cmd_ACE_READ_TAG,
             desc=self.cmd_ACE_READ_TAG_help,
+        )
+        self.gcode.register_command(
+            "ACE_HEADS_FREE",
+            self.cmd_ACE_HEADS_FREE,
+            desc=self.cmd_ACE_HEADS_FREE_help,
+        )
+        self.gcode.register_command(
+            "ACE_RETURN_HEAD",
+            self.cmd_ACE_RETURN_HEAD,
+            desc=self.cmd_ACE_RETURN_HEAD_help,
         )
 
     def _load_ace2k(self, config: ConfigWrapper) -> Any:
@@ -289,6 +305,11 @@ class afcACE2K(afcUnit):
     def get_status(self, eventtime: float | None = None) -> dict[str, Any]:
         status = super().get_status(eventtime)
         status["ace_connected"] = self.ace.link.online and not self.absent
+        # For the page on HappyScreen
+        status["no_auto_unload"] = self.settings.no_auto_unload
+        status["pulling_in"] = sorted(self.inserts.running)
+        status["failed_lane"] = self.failed_lane
+        status["blocked"] = self._heads_blocked()
         return status | self.dryer.read()
 
     def stop_feed_assist(self, lane: AFCLane) -> None:
@@ -404,12 +425,14 @@ class afcACE2K(afcUnit):
     def _run_job(self, head: Head, job: Callable[[], None]) -> bool:
         """Run a load or an unload. A failure is shown, pauses a print, and
         leaves the head cold."""
+        self.failed_lane = None
         try:
             with head.wheel_quiet():
                 job()
             return True
         except CommandError as e:
             lane, gcmd = head.lane, head.gcmd
+            self.failed_lane = lane.name
             text = str(e) if isinstance(e, MoveFailed) else f"{lane.name}: {e}"
             self._report_lane(lane, gcmd)  # before a PAUSE that may fail
             in_print = self.function.in_print()
@@ -487,6 +510,8 @@ class afcACE2K(afcUnit):
 
     def find_lane(self, which: str, gcmd: GCodeCommand) -> AFCLane:
         """``which``: the number of its slot, or its name."""
+        if not which:  # from a macro that was run without it
+            raise gcmd.error(f"{self.name}: add the slot, for example LANE=1")
         names = {x.name.lower(): x for x in self.lanes.values()}
         names |= {str(x.index): x for x in self.lanes.values()}
         lane = names.get(which.lower())
@@ -506,6 +531,62 @@ class afcACE2K(afcUnit):
             if refused:
                 raise MoveFailed(lane, why)
         self.inserts.read_again(lane, gcmd)
+
+    # Several heads in a row
+
+    def _pause(self) -> dict[str, Any]:
+        """What the printer's PAUSE has left for its RESUME."""
+        resume = self.printer.lookup_object("gcode_macro RESUME", None)
+        return resume.get_status(self.reactor.monotonic()) if resume else {}
+
+    def _heads_blocked(self) -> str | None:
+        """Why no head can be changed now. In a pause, PAUSE must have parked
+        the head. It doesn't if the position is in doubt, and then a change
+        could hit the print."""
+        sdcard = self.printer.lookup_object("virtual_sdcard", None)
+        # A file that starts or goes on is active before it counts as printing
+        active = self.function.is_printing() or (sdcard and sdcard.is_active())
+        if not HEADS_IN_A_PAUSE:
+            if active or self.function.in_print():
+                return "Not during a print"
+            return None
+        if active:
+            return "Pause the print first"
+        if self.function.in_print():
+            pause = self._pause()
+            runout = (pause.get("state") or {}).get("reason") == "runout"
+            if not (
+                (pause.get("parked") or runout)
+                and self.function.is_homed(for_move=True)
+            ):
+                return "This pause doesn't allow a head change"
+        return None
+
+    cmd_ACE_HEADS_FREE_help = (
+        "Stop a script here if no head can be changed now: in a print, or in "
+        "a pause that didn't park the head"
+    )
+
+    def cmd_ACE_HEADS_FREE(self, gcmd: GCodeCommand) -> None:
+        blocked = self._heads_blocked()
+        if blocked:
+            raise gcmd.error(f"{self.name}: {blocked}")
+
+    cmd_ACE_RETURN_HEAD_help = (
+        "In a paused print, pick up the head it was paused with. RESUME needs "
+        "that one"
+    )
+
+    def cmd_ACE_RETURN_HEAD(self, gcmd: GCodeCommand) -> None:
+        tool = (self._pause().get("state") or {}).get("tool", -1)
+        if not self.function.in_print() or tool < 0:
+            return
+        changer = self.printer.lookup_object("creator5_toolchanger")
+        if changer.attached_tool_from_pins() != tool:
+            self.gcode.run_script_from_command(
+                f"AFC_SELECT_TOOL TOOL=extruder{tool or ''}\n"
+                "C5_MOVE_TO_PURGE_BUCKET"  # where PAUSE had parked it
+            )
 
     # The check
 

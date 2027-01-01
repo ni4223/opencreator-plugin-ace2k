@@ -13,6 +13,7 @@
     "oc-ace-firmware/ace2k_mips_baud.py"
   ],
   "klipper_config": "config/switch.cfg",
+  "happyscreen": "happyscreen",
   "scripts": {
     "install": "scripts/install.sh",
     "update": "scripts/update.sh",

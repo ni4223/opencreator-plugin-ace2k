@@ -1,0 +1,6 @@
+{
+  "name": "Multi Load",
+  "version": "0.1.0",
+  "api": 1,
+  "description": "Load, unload or eject several spools of the ACE in one go"
+}

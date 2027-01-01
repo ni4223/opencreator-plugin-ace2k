@@ -938,8 +938,10 @@ class UnloadTest(MovesTest):
                 self.assertFailed("lane1: the", False)
                 self.assertEqual(self.lane().status, AFCLaneState.LOADED)
                 self.assertUnknownPlace()
+                self.assertEqual(self.unit.get_status()["failed_lane"], "lane1")
                 self.load()
                 self.assertLoaded()
+                self.assertIsNone(self.unit.get_status()["failed_lane"])
 
     def test_a_start_that_did_not_happen(self):
         """The follow, then the rewind."""

@@ -23,6 +23,8 @@ No. OpenCreator already works with the ACE 2 Pro as it is. This is for you if yo
 - **Less yo-yo:** the filament goes in without the original's back and forth
 - **Clean filament tips:** it shapes and cools the tip before pulling it out, so it's less likely to get stuck
 - **Two spools at once:** put in two new spools, and it handles both by itself
+- **Several heads in one go:** on HappyScreen, select the spools, and it loads, unloads or ejects them one after
+  the other. [How to turn it on](#load-or-unload-several-heads)
 - **Drying from Fluidd:** dry your spools now, or automatically while you print. It picks a safe temperature for
   the filament you have loaded. [How it works](docs/drying.md)
 - **A pause instead of a failed print** when the ACE's cable comes loose
@@ -88,6 +90,24 @@ Use PLA or PETG:
 - **Take TPU out by hand.** It can't be unloaded automatically.
 - **Dry your spools** with the **ACE_DRYER** button. [How it works](docs/drying.md). Stay near while it dries. With
   **Dry now** it goes on even with the printer off, and then only the ACE's own power switch stops it.
+
+## Load or unload several heads
+
+This is a page on the printer's screen, called **Multi Load**. It needs HappyScreen. Turn it on once:
+
+1. On the printer's screen, open **Settings**, then **HappyPlugins**.
+2. Switch on **Multi Load**, and press **Turn on**.
+3. Go to Home and hold any widget until you can edit the page. Press a **+**, and choose **Multi Load**.
+
+To use it, take the last print off the bed and home the printer. Then open **Multi Load**, press **Loading Mode** or
+**Unloading Mode**, select the spools and press the button on the right.
+
+- **Unload** takes the filament out of the head. It stays in the ACE.
+- **Eject** takes it out of the ACE too.
+- **Read tag** is in Loading Mode, on a spool that says "Not set". Press it if the tag was missed when you put the
+  spool in.
+- It only works when nothing is printing. Using it while a print is paused will be enabled when
+  [this Kalico fix](https://github.com/FlashForge-C5-Modding-Group/kalico/pull/38) is merged.
 
 ## More
 

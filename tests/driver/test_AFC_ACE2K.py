@@ -271,6 +271,13 @@ class Machine(klippy.printer.Printer):
             ),
             get_status=lambda e: {"is_paused": self.print_state == "paused"},
         )
+        self.sd_active = False
+        self.objects["virtual_sdcard"] = fake(is_active=lambda: self.sd_active)
+        # What the printer's PAUSE leaves for RESUME
+        self.pause = {"parked": False, "state": {}}
+        self.objects["gcode_macro RESUME"] = fake(
+            get_status=lambda e: self.pause
+        )
 
     def _add_commands(self) -> None:
         for name, command in {
@@ -1597,6 +1604,80 @@ class LinkTest(Ace2kTest):
         self.assertTrue(self.unit.get_status()["ace_connected"])
         self.assertFollows(1)
         self.assertCounts(pauses=0)
+
+    def test_no_head_is_changed_in_a_print(self) -> None:
+        m = self.in_head()
+        m.pause = {"parked": True, "state": {"tool": 0}}
+        for state, active, free in (
+            ("standby", False, True),
+            ("complete", False, True),
+            ("cancelled", False, True),
+            ("standby", True, False),  # it just starts
+            ("printing", True, False),
+            ("paused", False, False),
+        ):
+            with self.subTest(state=state, active=active):
+                m.print_state, m.sd_active = state, active
+                blocked = None if free else "Not during a print"
+                self.assertEqual(self.unit.get_status()["blocked"], blocked)
+                self.do("ACE_HEADS_FREE", error=blocked)
+
+    @mock.patch(
+        "klippy.plugins.ace2k_driver.AFC_ACE2K.HEADS_IN_A_PAUSE", True
+    )
+    def test_when_heads_can_be_changed_in_a_pause(self) -> None:
+        m = self.in_head()
+        homed = m.objects["toolhead"].get_status.return_value
+        for state, active, parked, reason, axes, free in (
+            ("standby", False, False, "", "", True),
+            ("complete", False, True, "", "xyz", True),
+            ("printing", True, False, "", "xyz", False),
+            ("standby", True, False, "", "xyz", False),  # it just starts
+            ("paused", True, True, "", "xyz", False),  # it just goes on
+            ("paused", False, True, "", "xyz", True),
+            ("paused", False, False, "runout", "xyz", True),
+            ("paused", False, False, "", "xyz", False),
+            ("paused", False, False, "motion", "xyz", False),
+            ("paused", False, True, "", "xy", False),  # the motors were off
+        ):
+            with self.subTest(state=state, parked=parked, reason=reason):
+                m.print_state, m.sd_active = state, active
+                m.pause = {"parked": parked, "state": {"reason": reason}}
+                homed["homed_axes"] = axes
+                blocked = self.unit.get_status()["blocked"]
+                self.assertEqual(blocked is None, free)
+                self.do("ACE_HEADS_FREE", error=blocked)
+
+    def test_the_head_of_a_paused_print_comes_back(self) -> None:
+        m = self.in_head()
+        picked = []
+        m.objects["gcode"].register_command(
+            "AFC_SELECT_TOOL", lambda gcmd: picked.append(gcmd.get("TOOL"))
+        )
+        for state, mounted, tool, expected in (
+            ("paused", 2, 0, ["extruder"]),
+            ("paused", 0, 3, ["extruder3"]),
+            ("paused", None, 1, ["extruder1"]),  # docked for a runout
+            ("paused", 1, 1, []),
+            ("paused", 1, -1, []),
+            ("standby", 2, 0, []),  # cancelled: an old pause
+        ):
+            with self.subTest(state=state, mounted=mounted, tool=tool):
+                picked.clear()
+                m.print_state, m.at_bucket = state, False
+                m.pause = {"parked": True, "state": {"tool": tool}}
+                changer = m.objects["creator5_toolchanger"]
+                with patch(changer, "attached_tool_from_pins", lambda: mounted):
+                    self.do("ACE_RETURN_HEAD")
+                self.assertEqual(picked, expected)
+                self.assertEqual(m.at_bucket, bool(expected))
+
+    def test_status_names_what_is_unloaded_by_hand(self) -> None:
+        # The page on HappyScreen offers no unload for these
+        self.in_head()
+        self.assertEqual(
+            self.unit.get_status()["no_auto_unload"], ("TPU", "TPE", "PEBA")
+        )
 
     def test_lost_during_the_start_of_a_follow(self):
         m = self.in_head(printing=True)

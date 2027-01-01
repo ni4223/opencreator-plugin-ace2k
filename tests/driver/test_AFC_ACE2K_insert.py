@@ -869,6 +869,7 @@ class TroubleTest(InsertTest):
                 self.set_heat(temp)
                 self.put_in()
                 self.run_for(5.0)
+                self.assertEqual(self.unit.get_status()["pulling_in"], ["lane1"])
                 self.load()
                 if temp:
                     self.assertSaid("still being pulled in")
@@ -877,6 +878,7 @@ class TroubleTest(InsertTest):
                     self.assertLoaded()
                 self.assertCounts(pauses=0)
                 self.assertSpool(7)
+                self.assertEqual(self.unit.get_status()["pulling_in"], [])
 
     def test_a_load_that_was_faster(self):
         """Typed before the driver has seen the spool, while its neighbour
@@ -1019,6 +1021,7 @@ class ReadTagTest(InsertTest):
             ("LANE=LANE1", "loaded in its head"),
             ("LANE=2", "its slot is empty"),
             ("LANE=3", "still being pulled in"),
+            ("LANE=", "add the slot, for example LANE=1"),
             ("LANE=5", "has no lane 5"),
             ("LANE=lane5", "has no lane lane5"),
             ("", "missing LANE"),
