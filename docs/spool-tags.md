@@ -48,7 +48,7 @@ Put a tag on each side of the spool, so the ACE can see one in any slot.
 ## 3. Put the spool in
 
 The ACE reads the tag while it pulls the filament in. If it missed the tag, press **Read tag** on the printer's
-screen, in [Multi Load](../README.md#load-or-unload-several-heads) under **Loading Mode**. Or run the
+screen, in [Multi Load](../README.md#multi-load) under **Loading Mode**. Or run the
 **READ_TAG_AGAIN** macro with the slot number. The filament must be out of the head.
 
 ## If it doesn't work

@@ -1,36 +1,29 @@
 # ACE 2 Pro plugin for OpenCreator
 
-**Put a spool in your ACE 2 Pro, and the Creator 5 knows which one it is.**
+Put a spool in your ACE 2 Pro and the Creator 5 knows which one it is.
 
-The ACE reads the tag's UID, finds the spool in Spoolman, and feeds it to the printer.
-
-To do that, the ACE needs a different firmware, called [ace2k](https://github.com/tobecwb/ace2k). This plugin
-puts it on the ACE and makes it work with OpenCreator.
+It runs the ACE on a different firmware, [ace2k](https://github.com/tobecwb/ace2k). The plugin flashes it for you and
+makes it work with OpenCreator.
 
 > **Use this at your own risk.** It puts new firmware on your ACE, controls its heater, and has only run on one
 > printer so far. Stay near it while it prints or dries. If something breaks, we're not responsible.
 >
 > Changing the firmware may void your warranty. You can go back to the original at any time.
 
-## Do I need it?
+## Features
 
-No. OpenCreator already works with the ACE 2 Pro as it is. This is for you if you want:
+- Reads the tag on your spool and finds it in Spoolman, whatever brand it is ([setup](docs/spool-tags.md))
+- Load two new spools into the ACE at the same time, no waiting for the first one to finish
+- Multi Load: load, unload or eject multiple spools in one go ([how](#multi-load))
+- Notices when a load or unload fails, and tries again by itself
+- Loads with a lot less "yo-yo"
+- Better tip formation on unload
+- Auto drying: starts by itself during a print when the humidity gets too high ([how](docs/drying.md))
+- Pauses the print if the ACE gets disconnected
+- One command puts the original firmware back on the ACE
 
-- **Tags by UID, with Spoolman:** every tag has its own fixed number, the UID. The ACE reads it and finds
-  that exact spool in Spoolman. It doesn't matter what brand the tag is or what's written on it. Link a tag to
-  a spool once, and after that you just put the spool in. [How to set it up](docs/spool-tags.md)
-- **Checked loads and unloads:** it checks that the filament really went in or came out, and tries again if not
-- **Less yo-yo:** the filament goes in without the original's back and forth
-- **Clean filament tips:** it shapes and cools the tip before pulling it out, so it's less likely to get stuck
-- **Two spools at once:** put in two new spools, and it handles both by itself
-- **Several heads in one go:** on HappyScreen, select the spools, and it loads, unloads or ejects them one after
-  the other. [How to turn it on](#load-or-unload-several-heads)
-- **Drying from Fluidd:** dry your spools now, or automatically while you print. It picks a safe temperature for
-  the filament you have loaded. [How it works](docs/drying.md)
-- **A pause instead of a failed print** when the ACE's cable comes loose
-
-What you give up: only one ACE works, with one slot for each head.
-[Full comparison](docs/details.md#what-you-gain-and-lose)
+You don't need this to use an ACE 2 Pro, OpenCreator already does that. It's also one ACE only, one slot per head.
+[Here's what you gain and lose](docs/details.md#what-you-gain-and-lose).
 
 ## You need
 
@@ -91,23 +84,13 @@ Use PLA or PETG:
 - **Dry your spools** with the **ACE_DRYER** button. [How it works](docs/drying.md). Stay near while it dries. With
   **Dry now** it goes on even with the printer off, and then only the ACE's own power switch stops it.
 
-## Load or unload several heads
+## Multi Load
 
-This is a page on the printer's screen, called **Multi Load**. It needs HappyScreen. Turn it on once:
+Multi Load is a HappyScreen plugin that loads, unloads or ejects multiple spools in one go.
 
-1. On the printer's screen, open **Settings**, then **HappyPlugins**.
-2. Switch on **Multi Load**, and press **Turn on**.
-3. Go to Home and hold any widget until you can edit the page. Press a **+**, and choose **Multi Load**.
-
-To use it, take the last print off the bed and home the printer. Then open **Multi Load**, press **Loading Mode** or
-**Unloading Mode**, select the spools and press the button on the right.
-
-- **Unload** takes the filament out of the head. It stays in the ACE.
-- **Eject** takes it out of the ACE too.
-- **Read tag** is in Loading Mode, on a spool that says "Not set". Press it if the tag was missed when you put the
-  spool in.
-- It only works when nothing is printing. Using it while a print is paused will be enabled when
-  [this Kalico fix](https://github.com/FlashForge-C5-Modding-Group/kalico/pull/38) is merged.
+1. On the printer's screen, open **Settings > HappyPlugins** and turn on **Multi Load**.
+2. On Home, hold a widget, press **+** and choose **Multi Load**.
+3. Open it, choose **Loading Mode** or **Unloading Mode**, select the spools and start.
 
 ## More
 
